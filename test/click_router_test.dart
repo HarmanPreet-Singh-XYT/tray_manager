@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/popup.dart';
 import 'package:tray_manager/src/popup/tray_binding.dart';
@@ -155,5 +156,65 @@ void main() {
     }, cursor: () => const Offset(7, 8));
     expect(event.position, const Offset(7, 8));
     expect(event.button, TrayMouseButton.left);
+  });
+
+  group('DoubleClickGate', () {
+    DoubleClickGate gate(Duration Function() now, {bool enabled = true}) =>
+        DoubleClickGate(
+          delay: const Duration(milliseconds: 300),
+          settle: const Duration(milliseconds: 500),
+          enabled: enabled,
+          now: now,
+        );
+
+    test('holds a click back, then runs it', () {
+      fakeAsync((async) {
+        var runs = 0;
+        gate(() => async.elapsed).click(() => runs++);
+        async.elapse(const Duration(milliseconds: 299));
+        expect(runs, 0);
+        async.elapse(const Duration(milliseconds: 2));
+        expect(runs, 1);
+      });
+    });
+
+    test('a double click cancels the held click', () {
+      fakeAsync((async) {
+        var runs = 0;
+        final g = gate(() => async.elapsed)..click(() => runs++);
+        async.elapse(const Duration(milliseconds: 100));
+        g.doubleClick();
+        async.elapse(const Duration(seconds: 1));
+        expect(runs, 0);
+      });
+    });
+
+    test('clicks just after a double click are settling', () {
+      fakeAsync((async) {
+        final g = gate(() => async.elapsed)..doubleClick();
+        expect(g.isSettling, isTrue);
+        async.elapse(const Duration(milliseconds: 501));
+        expect(g.isSettling, isFalse);
+      });
+    });
+
+    test('without a double click action nothing waits', () {
+      fakeAsync((async) {
+        var runs = 0;
+        gate(() => async.elapsed, enabled: false).click(() => runs++);
+        expect(runs, 1);
+      });
+    });
+
+    test('dispose drops a held click', () {
+      fakeAsync((async) {
+        var runs = 0;
+        gate(() => async.elapsed)
+          ..click(() => runs++)
+          ..dispose();
+        async.elapse(const Duration(seconds: 1));
+        expect(runs, 0);
+      });
+    });
   });
 }

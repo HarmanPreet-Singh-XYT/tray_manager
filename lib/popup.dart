@@ -14,5 +14,6 @@ export 'src/popup/placement.dart'
         resolvePopupDirection;
 export 'src/popup/mouse_monitor.dart';
 export 'src/popup/popup_widgets.dart';
-export 'src/popup/tray_binding.dart' hide ClickRouter, isCursorOver;
-export 'src/popup/tray_popup.dart' show TrayPopup;
+export 'src/popup/tray_binding.dart'
+    hide ClickRouter, DoubleClickGate, isCursorOver;
+export 'src/popup/tray_popup.dart' show TrayPopup, TrayWindowPlacement;

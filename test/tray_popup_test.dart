@@ -59,18 +59,24 @@ class FakeHost extends PopupHost {
   @override
   Object capture() {
     log.add('capture');
-    return (styled, visible, minimized, maximized, position);
+    return (styled, visible, minimized, maximized, position & frame);
   }
 
   @override
-  void restore(Object snapshot) {
-    log.add('restore');
-    final (s, v, mi, ma, p) = snapshot as (bool, bool, bool, bool, Offset);
+  void restore(
+    Object snapshot, {
+    bool keepVisible = false,
+    Rect Function(Rect saved)? placeBounds,
+  }) {
+    log.add(keepVisible ? 'restoreKeep' : 'restore');
+    final (s, v, mi, ma, r) = snapshot as (bool, bool, bool, bool, Rect);
+    final placed = placeBounds?.call(r) ?? r;
     styled = s;
-    visible = v;
-    minimized = mi;
+    visible = keepVisible || v;
+    minimized = keepVisible ? false : mi;
     maximized = ma;
-    position = p;
+    position = placed.topLeft;
+    frame = placed.size;
   }
 
   @override
@@ -425,6 +431,117 @@ void main() {
       await popup.show();
       await popup.hide();
       expect(host.mouse.hasListener, isFalse);
+    });
+  });
+
+  group('promoteToWindow', () {
+    test('keeps the window showing, with its old style and frame', () async {
+      final host = FakeHost(id: 201, visible: false)
+        ..position = const Offset(40, 60);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.promoteToWindow();
+      expect(popup.isVisible.value, isFalse);
+      expect(host.visible, isTrue);
+      expect(host.styled, isFalse);
+      expect(host.position, const Offset(40, 60));
+      expect(host.log, containsAllInOrder(['restoreKeep', 'show', 'focus']));
+    });
+
+    test('center puts the old size in the middle of the display', () async {
+      final host = FakeHost(id: 202)..frame = const Size(800, 600);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.promoteToWindow(placement: TrayWindowPlacement.center);
+      expect(host.frame, const Size(800, 600));
+      expect(host.bounds.center, const Offset(960, 552));
+    });
+
+    test('popup placement stays where the popup was', () async {
+      final host = FakeHost(id: 203);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      final at = host.bounds;
+      await popup.promoteToWindow(placement: TrayWindowPlacement.popup);
+      expect(host.bounds, at);
+      expect(host.styled, isFalse);
+    });
+
+    test('a minimized window comes back un-minimized', () async {
+      final host = FakeHost(id: 204, visible: true, minimized: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.promoteToWindow();
+      expect(host.minimized, isFalse);
+      expect(host.visible, isTrue);
+    });
+
+    test('without focus it does not focus', () async {
+      final host = FakeHost(id: 205);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.log.clear();
+      await popup.promoteToWindow(focus: false);
+      expect(host.log, isNot(contains('focus')));
+    });
+
+    test('a later hide does nothing to the window', () async {
+      final host = FakeHost(id: 206);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.promoteToWindow();
+      host.log.clear();
+      await popup.hide();
+      expect(host.log, isEmpty);
+      expect(host.visible, isTrue);
+    });
+
+    test('the popup can open again afterwards', () async {
+      final host = FakeHost(id: 207);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.promoteToWindow();
+      expect(await popup.show(), isTrue);
+      expect(popup.isVisible.value, isTrue);
+      expect(host.styled, isTrue);
+    });
+  });
+
+  group('showWindow', () {
+    test('shows a hidden window without restyling it', () async {
+      final host = FakeHost(id: 208);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.showWindow();
+      expect(host.visible, isTrue);
+      expect(host.styled, isFalse);
+      expect(host.log, ['show', 'focus']);
+    });
+
+    test('un-minimizes first', () async {
+      final host = FakeHost(id: 209, visible: true, minimized: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.showWindow();
+      expect(host.log.first, 'unminimize');
+    });
+
+    test('an open popup becomes the window', () async {
+      final host = FakeHost(id: 210);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      await popup.showWindow();
+      expect(popup.isVisible.value, isFalse);
+      expect(host.styled, isFalse);
+      expect(host.visible, isTrue);
+    });
+
+    test('a sibling popup on the same window is the one promoted', () async {
+      final host = FakeHost(id: 211);
+      final a = TrayPopup.withHost(host, config: quick);
+      final b = TrayPopup.withHost(host, config: quick);
+      await a.show();
+      await b.showWindow();
+      expect(a.isVisible.value, isFalse);
+      expect(host.styled, isFalse);
     });
   });
 }

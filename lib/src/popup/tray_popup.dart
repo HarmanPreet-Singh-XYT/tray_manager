@@ -8,6 +8,19 @@ import 'package:tray_manager/src/popup/host.dart';
 import 'package:tray_manager/src/popup/mouse_monitor.dart';
 import 'package:tray_manager/src/popup/placement.dart';
 
+/// Where the window goes when a popup becomes the normal window; see
+/// [TrayPopup.promoteToWindow].
+enum TrayWindowPlacement {
+  /// Where and how big the window was before the popup took it.
+  previous,
+
+  /// The size it had before, centered on the display the popup is on.
+  center,
+
+  /// Right where the popup is, at the popup's size.
+  popup,
+}
+
 /// A window that opens next to a tray icon and shows Flutter UI instead of a
 /// native menu.
 ///
@@ -138,6 +151,68 @@ class TrayPopup {
     _release();
   }
 
+  /// Turns the open popup into the normal window instead of putting the window
+  /// away: it keeps showing, gets its old style (frame, taskbar entry, shadow,
+  /// minimum size, ...) back, and goes to [placement]. For a button in the popup
+  /// that says "open the full app".
+  ///
+  /// If the popup is not open this is [showWindow]. A window that was maximized
+  /// before the popup is maximized again.
+  Future<void> promoteToWindow({
+    TrayWindowPlacement placement = TrayWindowPlacement.previous,
+    bool focus = true,
+  }) async {
+    _autoHideTimer?.cancel();
+    _autoHideTimer = null;
+    if (!_isVisible.value) {
+      return showWindow(focus: focus);
+    }
+    final popupBounds = _host.bounds;
+    final anchor = _anchorRect();
+    _isVisible.value = false;
+    _mouseSubscription?.cancel();
+    _mouseSubscription = null;
+    _release(
+      keepVisible: true,
+      placeBounds: switch (placement) {
+        TrayWindowPlacement.previous => null,
+        TrayWindowPlacement.popup => (_) => popupBounds,
+        TrayWindowPlacement.center => (saved) => _centered(
+          saved.size,
+          _host.workAreaAround(anchor),
+        ),
+      },
+    );
+    _host.show(inactive: false);
+    if (focus) {
+      _host.focus();
+    }
+  }
+
+  /// Brings the normal window up: closes the popup into it if the popup is
+  /// open, otherwise shows the window (un-minimized, in front) as it is. It does
+  /// not restyle a window that is not a popup.
+  Future<void> showWindow({bool focus = true}) async {
+    if (_disposed || !_host.hasWindow) {
+      return;
+    }
+    if (_isVisible.value) {
+      return promoteToWindow(focus: focus);
+    }
+    final other = _openByWindow[_host.windowId];
+    if (other != null) {
+      // Another popup has the window: that one becomes the window.
+      return other.promoteToWindow(focus: focus);
+    }
+    if (_host.isMinimized) {
+      _host.unminimize();
+    }
+    _host.show(inactive: false);
+    if (focus) {
+      _host.focus();
+    }
+  }
+
   /// Hides the window without any popup state: for a popup-only app to put its
   /// startup window away. Not for hiding the popup; use [hide].
   void hideWindow() {
@@ -189,7 +264,10 @@ class TrayPopup {
     _isVisible.dispose();
   }
 
-  void _release() {
+  void _release({
+    bool keepVisible = false,
+    Rect Function(Rect saved)? placeBounds,
+  }) {
     final saved = _saved;
     _saved = null;
     final windowId = _host.windowId;
@@ -197,9 +275,15 @@ class TrayPopup {
       _openByWindow.remove(windowId);
     }
     if (saved != null) {
-      _host.restore(saved);
+      _host.restore(saved, keepVisible: keepVisible, placeBounds: placeBounds);
     }
   }
+
+  static Rect _centered(Size size, Rect workArea) => Rect.fromCenter(
+    center: workArea.center,
+    width: size.width,
+    height: size.height,
+  );
 
   void _place() {
     _host.setContentSize(_size);

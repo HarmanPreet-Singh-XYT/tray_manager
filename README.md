@@ -262,6 +262,37 @@ TrayBinding(
 ```
 Hover is found by watching the cursor against the icon's bounds, so it needs bounds (not Linux).
 
+#### A small popup and the full window
+
+Right-click can keep the native menu, a click can open the popup, and a double click can open the
+full app. The popup can have an "Open app" button too:
+
+```dart
+final popup = TrayPopup(trayIcon: trayIcon);
+TrayBinding(
+  trayIcon: trayIcon,
+  popup: popup,
+  onClick: TrayAction.togglePopup,       // the small popup
+  onRightClick: TrayAction.showMenu,     // the old menu of buttons
+  onDoubleClick: TrayAction.showWindow,  // the full window
+);
+
+// In the popup's UI:
+onPressed: () => popup.promoteToWindow(placement: TrayWindowPlacement.center),
+```
+
+- `promoteToWindow` turns the open popup into the normal window: it stays on screen, gets its old
+  style back (frame, taskbar entry, shadow, minimum size) and goes to `placement`: `previous`
+  (where and how big it was), `center` (its old size, centered on the display) or `popup` (right
+  where the popup is). Without a popup open it is `showWindow`. `focus: false` leaves focus alone.
+- `showWindow` brings the window up un-minimized without restyling it; if a popup has the
+  window, that popup becomes it. `TrayAction.showWindow` and `TrayAction.promotePopup(...)` are the
+  tray-icon versions.
+- **A double click starts with a click.** So a plain click waits `doubleClickDelay` (300 ms)
+  before it runs, but only when `onDoubleClick` is set; `Duration.zero` never waits, and then a
+  double click runs `onClick` first. Windows also reports a click for the second release, so
+  clicks are ignored for `doubleClickSettle` (500 ms) after a double click.
+
 When the popup and the app's main window are the same window, `TrayPopup` handles it for you:
 
 - **The window is open and in use when the icon is clicked.** With `takeOver` (the default) the
@@ -299,10 +330,11 @@ Things to know:
 - **The mouse monitor.** The system tray API reports only whole left and right clicks. Middle-click,
   modifier keys during a click and `hideOnClickOutside` use a small native monitor that ships with
   this package: Swift on macOS (no permission needed for mouse events), a low-level mouse hook on
-  Windows, XInput2 on Linux (X11 only; Wayland keeps presses from other apps, so there they do
-  only on X11 windows; with no X server at all, or a refused hook, a debug message says the
-  monitor is unavailable instead of failing silently; `hideOnBlur` still dismisses popups;
-  building needs `libx11-dev` and `libxi-dev`). It only listens while one of them is in
+  Windows, XInput2 on Linux (X11 only: Wayland keeps presses from other apps, so there only
+  clicks on X11 windows are seen). With no X server at all, or a refused hook, a debug message
+  says the monitor is unavailable instead of failing silently, and `hideOnBlur` still dismisses
+  popups. Building on Linux needs `libx11-dev` and `libxi-dev`. It only listens while one of them
+  is in use.
   use. `TrayMouseMonitor.instance.events` is the raw stream.
 - **Windows:** a hidden (overflow) tray icon reports the bounds of the overflow button, so hover
   and middle-click there cannot tell the two apart. The mouse monitor does not see presses

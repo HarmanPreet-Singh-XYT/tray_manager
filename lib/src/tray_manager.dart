@@ -190,6 +190,7 @@ class TrayManager {
         const <Set<TrayModifier>, TrayAction>{},
     TrayAction onHoverEnter = TrayAction.none,
     TrayAction onHoverExit = TrayAction.none,
+    Duration doubleClickDelay = const Duration(milliseconds: 300),
   }) async {
     final trayIcon = _ensureTrayIcon;
     await removePopup();
@@ -205,6 +206,7 @@ class TrayManager {
       modifierClicks: modifierClicks,
       onHoverEnter: onHoverEnter,
       onHoverExit: onHoverExit,
+      doubleClickDelay: doubleClickDelay,
     );
     return popup;
   }

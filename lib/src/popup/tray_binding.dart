@@ -30,6 +30,18 @@ class TrayAction {
   /// Close the binding's popup.
   static const hidePopup = TrayAction._(_hidePopup);
 
+  /// Show the normal window: the open popup turns into it, otherwise the window
+  /// is shown as it is. Needs the binding's popup; see [TrayPopup.showWindow].
+  static const showWindow = TrayAction._(_showWindow);
+
+  /// Turn the open popup into the normal window; see
+  /// [TrayPopup.promoteToWindow].
+  factory TrayAction.promotePopup({
+    TrayWindowPlacement placement = TrayWindowPlacement.previous,
+  }) => TrayAction._(
+    (binding) => binding.popup?.promoteToWindow(placement: placement),
+  );
+
   /// Open the native context menu set on the tray icon.
   static const showMenu = TrayAction._(_showMenu);
 
@@ -59,6 +71,8 @@ class TrayAction {
       binding.popup?.show();
   static Future<void> _hidePopup(TrayBinding binding) async =>
       binding.popup?.hide();
+  static Future<void> _showWindow(TrayBinding binding) async =>
+      binding.popup?.showWindow();
   static void _showMenu(TrayBinding binding) {
     // Two things open at once look broken; the menu wins.
     binding.popup?.hide();
@@ -79,6 +93,13 @@ class TrayAction {
 ///
 /// [resolver] sees every event first and can pick the action itself, say
 /// depending on app state; returning null leaves the choice to the fields.
+///
+/// A plain click is told apart from the first half of a double click by
+/// waiting [doubleClickDelay] before running [onClick]; without [onDoubleClick]
+/// nothing waits. `Duration.zero` never waits, and then a double click runs
+/// [onClick] first. After a double click, clicks are ignored for
+/// [doubleClickSettle], because some platforms report a click for the second
+/// release.
 ///
 /// The system reports no hover over a tray icon, so [onHoverEnter] and
 /// [onHoverExit] are found by watching the cursor against the icon's bounds
@@ -102,6 +123,8 @@ class TrayBinding {
     this.hoverDelay = const Duration(milliseconds: 250),
     this.hoverExitDelay = const Duration(milliseconds: 300),
     this.hoverPollInterval = const Duration(milliseconds: 100),
+    this.doubleClickDelay = const Duration(milliseconds: 300),
+    this.doubleClickSettle = const Duration(milliseconds: 500),
     this.resolver,
   }) {
     _listenerId = trayIcon.addListener(_onEvent);
@@ -144,12 +167,20 @@ class TrayBinding {
   final Duration hoverDelay;
   final Duration hoverExitDelay;
   final Duration hoverPollInterval;
+  final Duration doubleClickDelay;
+  final Duration doubleClickSettle;
   final TrayAction? Function(nativeapi.TrayIconEvent event)? resolver;
 
   nativeapi.ListenerId? _listenerId;
   Timer? _hoverTimer;
   // Hover timing uses a monotonic clock: the wall clock can jump.
   final Stopwatch _clock = Stopwatch()..start();
+  late final DoubleClickGate _gate = DoubleClickGate(
+    delay: doubleClickDelay,
+    settle: doubleClickSettle,
+    enabled: !identical(onDoubleClick, TrayAction.none),
+    now: () => _clock.elapsed,
+  );
   Duration? _hoverSince;
   Duration? _outsideSince;
   bool _hovering = false;
@@ -165,6 +196,7 @@ class TrayBinding {
     _mouseSubscription = null;
     _hoverTimer?.cancel();
     _hoverTimer = null;
+    _gate.dispose();
     final listenerId = _listenerId;
     if (listenerId != null) {
       trayIcon.removeListener(listenerId);
@@ -173,15 +205,23 @@ class TrayBinding {
   }
 
   Future<void> _onEvent(nativeapi.TrayIconEvent event) async {
-    final action =
-        resolver?.call(event) ??
-        switch (event) {
-          nativeapi.TrayIconClickedEvent() =>
-            _router.leftClick(DateTime.now()) ?? onClick,
-          nativeapi.TrayIconRightClickedEvent() => onRightClick,
-          nativeapi.TrayIconDoubleClickedEvent() => onDoubleClick,
-        };
-    await _dispatch(action);
+    final custom = resolver?.call(event);
+    switch (event) {
+      case nativeapi.TrayIconClickedEvent():
+        if (_gate.isSettling) {
+          return;
+        }
+        final action = custom ?? _router.leftClick(DateTime.now());
+        if (action != null) {
+          return _dispatch(action);
+        }
+        _gate.click(() => _dispatch(onClick));
+      case nativeapi.TrayIconDoubleClickedEvent():
+        _gate.doubleClick();
+        return _dispatch(custom ?? onDoubleClick);
+      case nativeapi.TrayIconRightClickedEvent():
+        return _dispatch(custom ?? onRightClick);
+    }
   }
 
   // An action is user code; its failure is reported, not left to surface as an
@@ -244,6 +284,56 @@ class TrayBinding {
         }
       }
     }
+  }
+}
+
+/// Tells a plain click from the first half of a double click: a click is held
+/// back for [delay] when a double click is [enabled], and dropped if the double
+/// click arrives. Clicks right after a double click, within [settle], are
+/// reported as [isSettling] so they can be ignored.
+class DoubleClickGate {
+  DoubleClickGate({
+    required this.delay,
+    required this.settle,
+    required this.enabled,
+    required this.now,
+  });
+
+  final Duration delay;
+  final Duration settle;
+  final bool enabled;
+  final Duration Function() now;
+
+  Timer? _timer;
+  Duration? _doubleAt;
+
+  bool get isSettling {
+    final at = _doubleAt;
+    return at != null && now() - at < settle;
+  }
+
+  /// Runs [run] now, or after [delay] unless a double click comes first.
+  void click(void Function() run) {
+    if (!enabled || delay <= Duration.zero) {
+      run();
+      return;
+    }
+    _timer?.cancel();
+    _timer = Timer(delay, () {
+      _timer = null;
+      run();
+    });
+  }
+
+  void doubleClick() {
+    _timer?.cancel();
+    _timer = null;
+    _doubleAt = now();
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
   }
 }
 

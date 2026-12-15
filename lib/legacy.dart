@@ -15,6 +15,6 @@ export 'src/popup/config.dart';
 export 'src/popup/mouse_monitor.dart' show TrayModifier;
 export 'src/popup/placement.dart' show TrayPopupAlignment, TrayPopupDirection;
 export 'src/popup/tray_binding.dart' show TrayAction;
-export 'src/popup/tray_popup.dart' show TrayPopup;
+export 'src/popup/tray_popup.dart' show TrayPopup, TrayWindowPlacement;
 export 'src/tray_listener.dart';
 export 'src/tray_manager.dart';

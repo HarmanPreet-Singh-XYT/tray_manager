@@ -55,6 +55,9 @@ class _PopupExampleAppState extends State<PopupExampleApp> {
       // The system tray API does not report the middle button; the mouse
       // monitor does.
       onMiddleClick: TrayAction.togglePopup,
+      // A double click opens the full window; the single click before it waits
+      // a moment (doubleClickDelay) so the popup does not flash open first.
+      onDoubleClick: TrayAction.showWindow,
     );
     // `--dart-define=LOG_MOUSE=true` prints every mouse press the monitor sees.
     if (const bool.fromEnvironment('LOG_MOUSE')) {
@@ -88,14 +91,20 @@ class _PopupExampleAppState extends State<PopupExampleApp> {
     return WidgetsApp(
       color: const Color(0xFF1B1B1F),
       debugShowCheckedModeBanner: false,
-      builder: (context, _) => VpnPanel(onQuit: () => exit(0)),
+      builder: (context, _) => VpnPanel(
+        // "Open app": the popup becomes the normal window.
+        onOpen: () =>
+            _popup.promoteToWindow(placement: TrayWindowPlacement.center),
+        onQuit: () => exit(0),
+      ),
     );
   }
 }
 
 class VpnPanel extends StatefulWidget {
-  const VpnPanel({super.key, required this.onQuit});
+  const VpnPanel({super.key, required this.onOpen, required this.onQuit});
 
+  final VoidCallback onOpen;
   final VoidCallback onQuit;
 
   @override
@@ -169,6 +178,15 @@ class _VpnPanelState extends State<VpnPanel> {
               (v) => setState(() => _autoConnect = v),
             ),
             const Spacer(),
+            GestureDetector(
+              onTap: widget.onOpen,
+              child: const Text(
+                'Open app',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: accent),
+              ),
+            ),
+            const SizedBox(height: 8),
             GestureDetector(
               onTap: widget.onQuit,
               child: const Text(

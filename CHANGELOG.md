@@ -4,6 +4,12 @@
   the tray icon, `TrayPopupConfig` sets where it opens and how it behaves, and
   `TrayBinding` maps clicks and hover on the icon to `TrayAction`s. Stable Flutter
   APIs only. The 0.5.x `trayManager` gets `setPopup` and `removePopup`.
+* `TrayPopup.promoteToWindow` and `showWindow` (and `TrayAction.showWindow` /
+  `TrayAction.promotePopup`) turn the popup into the normal window, for an
+  "open the full app" button or a double click on the icon.
+* `TrayBinding.doubleClickDelay` / `doubleClickSettle`: a plain click waits for a
+  possible double click when `onDoubleClick` is set, and the stray click some
+  platforms report after one is ignored.
 * `onMiddleClick`, `modifierClicks` and `hideOnClickOutside` use a native mouse
   monitor bundled with the package (Swift on macOS, a low-level hook on Windows,
   XInput2 on Linux/X11). Linux builds need `libx11-dev` and `libxi-dev`.

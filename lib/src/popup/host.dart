@@ -39,7 +39,15 @@ abstract class PopupHost {
 
   /// Everything [restore] needs to put the window back as it is now.
   Object capture();
-  void restore(Object snapshot);
+
+  /// Puts the window back as [snapshot] has it. With [keepVisible] the window
+  /// stays on screen (and un-minimized) whatever it was before; [placeBounds]
+  /// picks the frame from the saved one instead of using it as it is.
+  void restore(
+    Object snapshot, {
+    bool keepVisible = false,
+    Rect Function(Rect saved)? placeBounds,
+  });
 
   /// Turns the window into a popup as [config] describes.
   void applyStyle(TrayPopupConfig config);
@@ -153,7 +161,15 @@ class NativePopupHost extends PopupHost {
   Object capture() => _Snapshot(_resolved!);
 
   @override
-  void restore(Object snapshot) => (snapshot as _Snapshot).applyTo(_resolved!);
+  void restore(
+    Object snapshot, {
+    bool keepVisible = false,
+    Rect Function(Rect saved)? placeBounds,
+  }) => (snapshot as _Snapshot).applyTo(
+    _resolved!,
+    keepVisible: keepVisible,
+    placeBounds: placeBounds,
+  );
 
   @override
   void applyStyle(TrayPopupConfig config) {
@@ -272,7 +288,11 @@ class _Snapshot {
   final bool wasMinimized;
   final bool wasMaximized;
 
-  void applyTo(nativeapi.Window window) {
+  void applyTo(
+    nativeapi.Window window, {
+    required bool keepVisible,
+    Rect Function(Rect saved)? placeBounds,
+  }) {
     window
       ..setFrameless(isFrameless)
       ..isAlwaysOnTop = isAlwaysOnTop
@@ -289,15 +309,17 @@ class _Snapshot {
     if (onFullScreen != null) {
       window.setVisibleOnFullScreen(onFullScreen);
     }
-    window.bounds = bounds.toNative();
+    window.bounds = (placeBounds?.call(bounds) ?? bounds).toNative();
     if (wasMaximized) {
       window.maximize();
     }
-    if (wasMinimized) {
-      window.minimize();
-    }
-    if (!wasVisible) {
-      window.hide();
+    if (!keepVisible) {
+      if (wasMinimized) {
+        window.minimize();
+      }
+      if (!wasVisible) {
+        window.hide();
+      }
     }
   }
 }

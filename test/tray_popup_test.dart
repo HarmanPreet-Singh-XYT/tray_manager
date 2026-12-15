@@ -1,0 +1,430 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tray_manager/popup.dart';
+import 'package:tray_manager/src/popup/host.dart';
+
+/// A window that records what was done to it.
+class FakeHost extends PopupHost {
+  FakeHost({
+    this.id = 1,
+    this.visible = false,
+    this.minimized = false,
+    this.maximized = false,
+    this.fullScreen = false,
+    this.tray = const Rect.fromLTWH(1000, 0, 24, 24),
+    this.frame = const Size(300, 400),
+  });
+
+  final int id;
+  bool visible;
+  bool minimized;
+  bool maximized;
+  bool fullScreen;
+  Rect tray;
+  Size frame;
+  Offset position = const Offset(5, 5);
+  Offset cursorAt = const Offset(500, 500);
+  bool styled = false;
+  final List<String> log = <String>[];
+
+  final StreamController<TrayMouseEvent> mouse =
+      StreamController<TrayMouseEvent>.broadcast(sync: true);
+
+  @override
+  Stream<TrayMouseEvent>? get mouseEvents => mouse.stream;
+
+  @override
+  bool get hasWindow => true;
+  @override
+  int get windowId => id;
+  @override
+  bool get isVisible => visible;
+  @override
+  bool get isMinimized => minimized;
+  @override
+  bool get isMaximized => maximized;
+  @override
+  bool get isFullScreen => fullScreen;
+  @override
+  Rect get bounds => position & frame;
+  @override
+  Rect trayBounds() => tray;
+  @override
+  Offset cursor() => cursorAt;
+  @override
+  Rect workAreaAround(Rect anchor) => const Rect.fromLTRB(0, 24, 1920, 1080);
+
+  @override
+  Object capture() {
+    log.add('capture');
+    return (styled, visible, minimized, maximized, position);
+  }
+
+  @override
+  void restore(Object snapshot) {
+    log.add('restore');
+    final (s, v, mi, ma, p) = snapshot as (bool, bool, bool, bool, Offset);
+    styled = s;
+    visible = v;
+    minimized = mi;
+    maximized = ma;
+    position = p;
+  }
+
+  @override
+  void applyStyle(TrayPopupConfig config) {
+    log.add('style');
+    styled = true;
+  }
+
+  @override
+  void unminimize() {
+    log.add('unminimize');
+    minimized = false;
+  }
+
+  @override
+  void unmaximize() {
+    log.add('unmaximize');
+    maximized = false;
+  }
+
+  @override
+  void setContentSize(Size size) {
+    log.add('size ${size.width.round()}x${size.height.round()}');
+    frame = size;
+  }
+
+  @override
+  Size get frameSize => frame;
+  @override
+  void setPosition(Offset p) => position = p;
+  @override
+  void show({required bool inactive}) {
+    log.add(inactive ? 'showInactive' : 'show');
+    visible = true;
+  }
+
+  @override
+  void hide() {
+    log.add('hide');
+    visible = false;
+  }
+
+  @override
+  void focus() => log.add('focus');
+  @override
+  void dispose() => log.add('dispose');
+
+  void blur() => onBlur?.call();
+}
+
+void main() {
+  const quick = TrayPopupConfig(size: Size(300, 400), blurGrace: Duration.zero);
+
+  test('show turns the window into a popup under the icon', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(host, config: quick);
+    expect(await popup.show(), isTrue);
+    expect(popup.isVisible.value, isTrue);
+    expect(host.styled, isTrue);
+    expect(host.visible, isTrue);
+    expect(host.position, const Offset(1012 - 150, 30));
+    expect(host.log, containsAllInOrder(['capture', 'style', 'show', 'focus']));
+  });
+
+  test('hide puts a window that was hidden back to hidden', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    await popup.hide();
+    expect(host.visible, isFalse);
+    expect(host.styled, isFalse);
+    expect(popup.isVisible.value, isFalse);
+  });
+
+  test('a window open as a normal window is given back as it was', () async {
+    final host = FakeHost(visible: true);
+    host.position = const Offset(100, 100);
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    expect(host.position, isNot(const Offset(100, 100)));
+    await popup.hide();
+    expect(host.visible, isTrue);
+    expect(host.position, const Offset(100, 100));
+    expect(host.styled, isFalse);
+  });
+
+  test('whenWindowVisible: focusWindow leaves a window in use alone', () async {
+    final host = FakeHost(visible: true);
+    final popup = TrayPopup.withHost(
+      host,
+      config: quick.copyWith(
+        whenWindowVisible: TrayPopupWindowConflict.focusWindow,
+      ),
+    );
+    expect(await popup.show(), isFalse);
+    expect(host.log, ['focus']);
+    expect(popup.isVisible.value, isFalse);
+  });
+
+  test('a fullscreen window is never taken over', () async {
+    final host = FakeHost(visible: true, fullScreen: true);
+    final popup = TrayPopup.withHost(host, config: quick);
+    expect(await popup.show(), isFalse);
+    expect(host.log, ['focus']);
+  });
+
+  test('a minimized or maximized window is restored first, and back', () async {
+    final host = FakeHost(visible: true, minimized: true, maximized: true);
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    expect(host.minimized, isFalse);
+    expect(host.maximized, isFalse);
+    await popup.hide();
+    expect(host.minimized, isTrue);
+    expect(host.maximized, isTrue);
+  });
+
+  test('hide does nothing when the popup is not open', () async {
+    final host = FakeHost(visible: true);
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.hide();
+    expect(host.log, isEmpty);
+    expect(host.visible, isTrue);
+  });
+
+  test(
+    'hideWindow hides a startup window, but not under an open popup',
+    () async {
+      final host = FakeHost(visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow();
+      expect(host.visible, isFalse);
+      await popup.show();
+      host.log.clear();
+      popup.hideWindow();
+      expect(host.log, isEmpty);
+    },
+  );
+
+  test('toggle opens and closes', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.toggle();
+    expect(popup.isVisible.value, isTrue);
+    await popup.toggle();
+    expect(popup.isVisible.value, isFalse);
+  });
+
+  group('blur', () {
+    test('hides the popup', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.blur();
+      expect(popup.isVisible.value, isFalse);
+    });
+
+    test('is ignored when hideOnBlur is off', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(hideOnBlur: false),
+      );
+      await popup.show();
+      host.blur();
+      expect(popup.isVisible.value, isTrue);
+    });
+
+    test('is ignored while the window is coming up', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(blurGrace: const Duration(seconds: 10)),
+      );
+      await popup.show();
+      host.blur();
+      expect(popup.isVisible.value, isTrue);
+    });
+
+    test('the click that closed it does not reopen it', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.blur();
+      await popup.toggle();
+      expect(popup.isVisible.value, isFalse);
+    });
+
+    test('a later click opens it again', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(reopenGuard: Duration.zero),
+      );
+      await popup.show();
+      host.blur();
+      await popup.toggle();
+      expect(popup.isVisible.value, isTrue);
+    });
+  });
+
+  test(
+    'two popups on one window never save each other as the original',
+    () async {
+      final host = FakeHost(id: 7, visible: true);
+      host.position = const Offset(100, 100);
+      final first = TrayPopup.withHost(host, config: quick);
+      final second = TrayPopup.withHost(host, config: quick);
+      await first.show();
+      await second.show();
+      expect(first.isVisible.value, isFalse);
+      expect(second.isVisible.value, isTrue);
+      await second.hide();
+      // Back to what the user had, not to the first popup's frame.
+      expect(host.position, const Offset(100, 100));
+      expect(host.styled, isFalse);
+      expect(host.visible, isTrue);
+    },
+  );
+
+  test('without tray bounds the popup opens at the cursor', () async {
+    final host = FakeHost(tray: Rect.zero);
+    host.cursorAt = const Offset(800, 600);
+    final popup = TrayPopup.withHost(
+      host,
+      config: quick.copyWith(direction: TrayPopupDirection.above),
+    );
+    await popup.show();
+    expect(host.position, const Offset(650, 600 - 400 - 6));
+  });
+
+  test('anchorResolver beats the tray icon', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(
+      host,
+      config: quick.copyWith(
+        anchorResolver: () => const Rect.fromLTWH(200, 0, 20, 20),
+        alignment: TrayPopupAlignment.start,
+      ),
+    );
+    await popup.show();
+    expect(host.position.dx, 200);
+  });
+
+  test('resize changes an open popup and later ones', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    popup.resize(const Size(200, 100));
+    expect(host.frame, const Size(200, 100));
+    await popup.hide();
+    await popup.show();
+    expect(host.frame, const Size(200, 100));
+  });
+
+  test('autoHideAfter hides it', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(
+      host,
+      config: quick.copyWith(autoHideAfter: const Duration(milliseconds: 30)),
+    );
+    await popup.show();
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(popup.isVisible.value, isFalse);
+  });
+
+  test('dispose gives the window back', () async {
+    final host = FakeHost(visible: true);
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    await popup.dispose();
+    expect(host.styled, isFalse);
+    expect(host.log.last, 'dispose');
+    expect(await popup.show(), isFalse);
+  });
+
+  test('nonActivating shows without taking focus', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(
+      host,
+      config: quick.copyWith(nonActivating: true),
+    );
+    await popup.show();
+    expect(host.log, contains('showInactive'));
+    expect(host.log, isNot(contains('focus')));
+  });
+
+  test('a display change moves an open popup', () async {
+    final host = FakeHost();
+    final popup = TrayPopup.withHost(host, config: quick);
+    await popup.show();
+    host.tray = const Rect.fromLTWH(1500, 0, 24, 24);
+    host.onDisplaysChanged?.call();
+    expect(host.position.dx, 1512 - 150);
+  });
+
+  group('hideOnClickOutside', () {
+    TrayMouseEvent press(Offset at) =>
+        TrayMouseEvent(position: at, button: TrayMouseButton.left);
+
+    test('a press outside hides a non-activating popup', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(nonActivating: true, hideOnClickOutside: true),
+      );
+      await popup.show();
+      host.mouse.add(press(const Offset(10, 900)));
+      expect(popup.isVisible.value, isFalse);
+    });
+
+    test('a press inside leaves it', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(hideOnClickOutside: true),
+      );
+      await popup.show();
+      host.mouse.add(press(host.bounds.center));
+      expect(popup.isVisible.value, isTrue);
+    });
+
+    test('is off by default', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.mouse.add(press(const Offset(10, 900)));
+      expect(popup.isVisible.value, isTrue);
+    });
+
+    test(
+      'a press on the icon closes it without the click reopening it',
+      () async {
+        final host = FakeHost();
+        final popup = TrayPopup.withHost(
+          host,
+          config: quick.copyWith(hideOnClickOutside: true),
+        );
+        await popup.show();
+        host.mouse.add(press(host.tray.center));
+        await popup.toggle();
+        expect(popup.isVisible.value, isFalse);
+      },
+    );
+
+    test('stops listening once hidden', () async {
+      final host = FakeHost();
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(hideOnClickOutside: true),
+      );
+      await popup.show();
+      await popup.hide();
+      expect(host.mouse.hasListener, isFalse);
+    });
+  });
+}

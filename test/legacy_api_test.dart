@@ -57,6 +57,13 @@ Future<void> _surface() async {
   await trayManager.popUpContextMenu(bringAppToFront: true);
   final Rect? bounds = await trayManager.getBounds();
   await trayManager.setContextMenu(Menu(items: [MenuItem.separator()]));
+  final TrayPopup popup = await trayManager.setPopup(
+    const TrayPopupConfig(),
+    onClick: TrayAction.togglePopup,
+    onRightClick: TrayAction.showMenu,
+  );
+  final TrayPopup? current = trayManager.popup;
+  await trayManager.removePopup();
 }
 
 void main() {

@@ -1,3 +1,13 @@
+## Unreleased
+
+* Add `package:tray_manager/popup.dart`: `TrayPopup` opens a Flutter window next to
+  the tray icon, `TrayPopupConfig` sets where it opens and how it behaves, and
+  `TrayBinding` maps clicks and hover on the icon to `TrayAction`s. Stable Flutter
+  APIs only. The 0.5.x `trayManager` gets `setPopup` and `removePopup`.
+* `onMiddleClick`, `modifierClicks` and `hideOnClickOutside` use a native mouse
+  monitor bundled with the package (Swift on macOS, a low-level hook on Windows,
+  XInput2 on Linux/X11). Linux builds need `libx11-dev` and `libxi-dev`.
+
 ## 0.9.2
 
 * Require nativeapi and nativeapi_flutter 0.6.3 or later.

@@ -33,6 +33,7 @@ English | [简体中文](./README-ZH.md)
   - [Usage](#usage)
     - [Upgrading from 0.5.x](#upgrading-from-05x)
     - [Moving to the native API](#moving-to-the-native-api)
+  - [Tray popup](#tray-popup)
 - [Who's using it?](#whos-using-it)
 - [API](#api)
   - [Native API](#native-api)
@@ -195,6 +196,130 @@ Keep a reference to every `TrayIcon` for as long as it should be shown: a wrappe
 garbage-collected releases its native handle, and that removes the icon. A `Menu` or
 `MenuItem` that is attached stays alive natively, but keep the ones you want to change
 later.
+
+### Tray popup
+
+`package:tray_manager/popup.dart` opens your own Flutter UI next to the tray icon, like the
+panels VPN, music and system-monitor apps show, instead of a native menu. The popup is the
+app's own window: it is made frameless, moved under (or over, in a bottom taskbar) the icon,
+shown, and hidden again when it loses focus. This uses stable Flutter APIs only.
+
+```dart
+import 'package:flutter/widgets.dart' hide Image; // nativeapi's Image clashes with Flutter's
+import 'package:tray_manager/popup.dart';
+import 'package:tray_manager/tray_manager.dart';
+
+final trayIcon = TrayIcon.create()!
+  ..icon = ImageAsset.fromAsset('images/tray_icon.png')
+  ..setVisible(true);
+
+final popup = TrayPopup(
+  trayIcon: trayIcon,
+  config: const TrayPopupConfig(size: Size(320, 360)),
+);
+
+final binding = TrayBinding(
+  trayIcon: trayIcon,
+  popup: popup,
+  onClick: TrayAction.togglePopup,
+  onRightClick: TrayAction.showMenu, // the native menu set on the icon
+);
+```
+
+The window starts visible: in an app whose only window is the popup, call `popup.hideWindow()` after the first frame. Wrap the popup's content
+in `TrayPopupDismissOnEscape` to close it with Escape.
+
+With the 0.5.x API: `await trayManager.setPopup(const TrayPopupConfig(), onClick: TrayAction.togglePopup)`.
+The `TrayListener` callbacks keep firing.
+
+What you can change, all in `TrayPopupConfig`:
+
+| | |
+| --- | --- |
+| Where | `anchor` (tray icon or cursor), `anchorResolver`, `alignment`, `direction` (`auto` picks the side facing the screen), `offset`, `screenMargin` |
+| Size | `size` |
+| Window | `frameless`, `alwaysOnTop`, `showInTaskbar`, `visibleOnAllWorkspaces`, `nonActivating`, `resizable`, `hasShadow`, `opacity`, `backgroundColor`, `visibleOnFullScreen`, `visualEffect` (blur, acrylic, mica; check `TrayPopup.isSupported`) |
+| Closing | `hideOnBlur`, `hideOnClickOutside`, `blurGrace`, `reopenGuard`, `autoHideAfter`, or `popup.hide()` yourself |
+| Shared window | `whenWindowVisible`: `takeOver` (default) or `focusWindow`; see below |
+
+What the icon does is up to `TrayBinding`: `onClick`, `onRightClick`, `onDoubleClick`,
+`onMiddleClick`, `onHoverEnter` and `onHoverExit` each take a `TrayAction` (`none`, `togglePopup`, `showPopup`,
+`hidePopup`, `showMenu`, `TrayAction.popup(other)`, `TrayAction.run(callback)`,
+`TrayAction.all([...])`), and `resolver` can choose per event, for example by app state.
+`modifierClicks` maps a left click with exactly the given modifier keys to an action instead of
+`onClick`:
+
+```dart
+TrayBinding(
+  trayIcon: trayIcon,
+  popup: popup,
+  onMiddleClick: TrayAction.run(togglePause),
+  modifierClicks: {
+    {TrayModifier.shift}: TrayAction.run(openSettings),
+    {TrayModifier.meta, TrayModifier.alt}: TrayAction.showMenu,
+  },
+);
+```
+Hover is found by watching the cursor against the icon's bounds, so it needs bounds (not Linux).
+
+When the popup and the app's main window are the same window, `TrayPopup` handles it for you:
+
+- **The window is open and in use when the icon is clicked.** With `takeOver` (the default) the
+  window becomes the popup, and `hide()` gives it back exactly as it was: same frame, style,
+  and maximized or minimized state. With `focusWindow` the click just brings the window to the
+  front and opens no popup. A fullscreen window is never taken over.
+- **The window was hidden.** It is hidden again when the popup closes. `hide()` never touches a
+  window that is not showing a popup.
+- **Several popups** (say a different one per click) share the window one at a time; opening
+  one closes the other and the window always returns to how the *user* had it.
+- **Clicking the icon to close the popup** blurs it first, which would close and reopen it in
+  one click; `reopenGuard` prevents that.
+- **Hover popups:** the open popup counts as part of the icon, so moving the cursor onto it does
+  not close it; `onHoverExit` waits `hoverExitDelay` after the cursor has left both.
+- **The native menu** (`TrayAction.showMenu`) closes the popup first. If the icon's native menu
+  trigger is `clicked` and `onClick` is set too, both would open; debug builds print a warning.
+- **Content that changes size:** `popup.resize(size)`. **Displays changing** while it is open
+  moves it back under the icon.
+
+Things to know:
+
+- **macOS:** a tray app has no window on screen most of the time, and Flutter's template quits
+  when the last window closes. In `macos/Runner/AppDelegate.swift` make
+  `applicationShouldTerminateAfterLastWindowClosed` return `false`. To keep the app out of the
+  Dock, set `LSUIElement` in `Info.plist`.
+- **Linux:** the panel owns the icon, so there are no bounds and no hover, and the system
+  reports no clicks on it at all (so neither middle-click nor modifier-click can be told apart
+  from the panel's own handling). Open the popup from a menu item (`TrayAction.run` or
+  `popup.show()`), where it appears at the cursor. Window placement and stacking are up to the
+  compositor, and not all of the window options take effect.
+- `nonActivating` popups never lose focus, so `hideOnBlur` cannot close them; use
+  `hideOnClickOutside`, `autoHideAfter` or `onHoverExit`.
+- A transparent `backgroundColor` with `hasShadow` can show a faint outline around rounded
+  content; set `hasShadow: false` and draw your own shadow if that bothers you.
+- **The mouse monitor.** The system tray API reports only whole left and right clicks. Middle-click,
+  modifier keys during a click and `hideOnClickOutside` use a small native monitor that ships with
+  this package: Swift on macOS (no permission needed for mouse events), a low-level mouse hook on
+  Windows, XInput2 on Linux (X11 only; Wayland keeps presses from other apps, so there they do
+  only on X11 windows; with no X server at all, or a refused hook, a debug message says the
+  monitor is unavailable instead of failing silently; `hideOnBlur` still dismisses popups;
+  building needs `libx11-dev` and `libxi-dev`). It only listens while one of them is in
+  use. `TrayMouseMonitor.instance.events` is the raw stream.
+- **Windows:** a hidden (overflow) tray icon reports the bounds of the overflow button, so hover
+  and middle-click there cannot tell the two apart. The mouse monitor does not see presses
+  in windows running as administrator, because Windows keeps input to a more privileged window
+  from a less privileged hook. Windows may also refuse to give a window the focus when it did
+  not come from a click in your app, so `hideOnBlur` can fail to fire; setting
+  `hideOnClickOutside: true` covers that.
+- **Closing the popup window** (a window menu or Cmd+W) closes the app's window itself, which a
+  popup cannot take back. Hide it with `popup.hide()`, `hideOnBlur` or Escape instead, and
+  disable close in your menus for a popup-only app.
+- **A window with a locked aspect ratio** keeps it when the popup is resized; clear it first if
+  the window had one. A main window's minimum size is lifted while it is the popup and put back
+  afterwards.
+- **Hot restart** while the popup is open leaves the native window styled as a popup; restart the
+  app. (A hot *reload* is fine.)
+- The example in `example/lib/popup_main.dart` (`flutter run -t lib/popup_main.dart`) has the
+  popup as its only window.
 
 ## Who's using it?
 

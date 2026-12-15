@@ -8,6 +8,10 @@ import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart'
     show ImageAsset, RectangleToRect, SizeToNative;
 import 'package:tray_manager/src/menu.dart';
+import 'package:tray_manager/src/popup/config.dart';
+import 'package:tray_manager/src/popup/mouse_monitor.dart';
+import 'package:tray_manager/src/popup/tray_binding.dart';
+import 'package:tray_manager/src/popup/tray_popup.dart';
 import 'package:tray_manager/src/tray_listener.dart';
 
 // The channel method names of the 0.5.x implementation; part of its public API.
@@ -39,6 +43,8 @@ class TrayManager {
   NativeMenuBinding? _menuBinding;
   final List<TrayListener> _listeners = <TrayListener>[];
   nativeapi.ListenerId? _trayListenerId;
+  TrayPopup? _popup;
+  TrayBinding? _popupBinding;
 
   nativeapi.TrayIcon get _ensureTrayIcon {
     var trayIcon = _trayIcon;
@@ -77,6 +83,7 @@ class TrayManager {
   }
 
   Future<void> destroy() async {
+    await removePopup();
     _unwireTrayEvents();
     _menu = null;
     _disposeLater(_menuBinding);
@@ -164,6 +171,56 @@ class TrayManager {
     }
     return bounds.toRect();
   }
+
+  /// Shows a Flutter popup next to the tray icon, in place of (or beside) the
+  /// native menu: the app's own window, moved under the icon and shown when
+  /// [onClick] says so. See `package:tray_manager/popup.dart` for what [config]
+  /// and the actions can do.
+  ///
+  /// The `TrayListener` callbacks keep firing as before. Replaces an earlier
+  /// popup. The popup needs the tray icon, so it is created here if [setIcon]
+  /// has not been called yet.
+  Future<TrayPopup> setPopup(
+    TrayPopupConfig config, {
+    TrayAction onClick = TrayAction.togglePopup,
+    TrayAction onRightClick = TrayAction.none,
+    TrayAction onDoubleClick = TrayAction.none,
+    TrayAction onMiddleClick = TrayAction.none,
+    Map<Set<TrayModifier>, TrayAction> modifierClicks =
+        const <Set<TrayModifier>, TrayAction>{},
+    TrayAction onHoverEnter = TrayAction.none,
+    TrayAction onHoverExit = TrayAction.none,
+  }) async {
+    final trayIcon = _ensureTrayIcon;
+    await removePopup();
+    final popup = TrayPopup(trayIcon: trayIcon, config: config);
+    _popup = popup;
+    _popupBinding = TrayBinding(
+      trayIcon: trayIcon,
+      popup: popup,
+      onClick: onClick,
+      onRightClick: onRightClick,
+      onDoubleClick: onDoubleClick,
+      onMiddleClick: onMiddleClick,
+      modifierClicks: modifierClicks,
+      onHoverEnter: onHoverEnter,
+      onHoverExit: onHoverExit,
+    );
+    return popup;
+  }
+
+  /// Removes the popup set with [setPopup], hiding it and giving the window
+  /// back the way it was.
+  Future<void> removePopup() async {
+    _popupBinding?.dispose();
+    _popupBinding = null;
+    final popup = _popup;
+    _popup = null;
+    await popup?.dispose();
+  }
+
+  /// The popup set with [setPopup], if any.
+  TrayPopup? get popup => _popup;
 
   nativeapi.TrayIcon? get trayIcon => _trayIcon;
 

@@ -45,8 +45,8 @@ class TrayPopup {
   @visibleForTesting
   TrayPopup.withHost(this._host, {this.config = const TrayPopupConfig()})
     : _size = config.size {
-    _host.onBlur = _onBlur;
-    _host.onDisplaysChanged = reposition;
+    _host.onBlur = () => _guard(_onBlur);
+    _host.onDisplaysChanged = () => _guard(reposition);
   }
 
   final TrayPopupConfig config;
@@ -126,13 +126,15 @@ class TrayPopup {
     }
     _isVisible.value = true;
     if (config.hideOnClickOutside) {
-      _mouseSubscription ??= _host.mouseEvents?.listen(_onMouse);
+      _mouseSubscription ??= _host.mouseEvents?.listen(
+        (event) => _guard(() => _onMouse(event)),
+      );
     }
 
     _autoHideTimer?.cancel();
     final autoHideAfter = config.autoHideAfter;
     if (autoHideAfter != null) {
-      _autoHideTimer = Timer(autoHideAfter, hide);
+      _autoHideTimer = Timer(autoHideAfter, () => _guard(hide));
     }
     return true;
   }
@@ -168,7 +170,7 @@ class TrayPopup {
       return showWindow(focus: focus);
     }
     final popupBounds = _host.bounds;
-    final anchor = _anchorRect();
+    final workArea = _host.workAreaAround(popupBounds);
     _isVisible.value = false;
     _mouseSubscription?.cancel();
     _mouseSubscription = null;
@@ -179,7 +181,7 @@ class TrayPopup {
         TrayWindowPlacement.popup => (_) => popupBounds,
         TrayWindowPlacement.center => (saved) => _centered(
           saved.size,
-          _host.workAreaAround(anchor),
+          workArea,
         ),
       },
     );
@@ -279,6 +281,30 @@ class TrayPopup {
     }
   }
 
+  // Callbacks from the system and timers have no caller to take an error: a
+  // window that went away under the popup must not surface as an unhandled one.
+  void _guard(FutureOr<void> Function() run) {
+    try {
+      final result = run();
+      if (result is Future<void>) {
+        result.catchError(_report);
+      }
+    } catch (error, stackTrace) {
+      _report(error, stackTrace);
+    }
+  }
+
+  void _report(Object error, StackTrace stackTrace) {
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: error,
+        stack: stackTrace,
+        library: 'tray_manager',
+        context: ErrorDescription('while updating a tray popup'),
+      ),
+    );
+  }
+
   static Rect _centered(Size size, Rect workArea) => Rect.fromCenter(
     center: workArea.center,
     width: size.width,
@@ -320,29 +346,29 @@ class TrayPopup {
     return Rect.fromLTWH(cursor.dx, cursor.dy, 0, 0);
   }
 
-  void _onMouse(TrayMouseEvent event) {
+  FutureOr<void> _onMouse(TrayMouseEvent event) {
     if (!_isVisible.value || _host.bounds.contains(event.position)) {
-      return;
+      return null;
     }
     final shownAt = _shownAt;
     if (shownAt != null && _clock.elapsed - shownAt < config.blurGrace) {
-      return;
+      return null;
     }
     // Same as a blur: if this press is on the tray icon, the click that
     // follows must not open the popup again.
     _blurHiddenAt = _clock.elapsed;
-    hide();
+    return hide();
   }
 
-  void _onBlur() {
+  FutureOr<void> _onBlur() {
     if (!config.hideOnBlur || !_isVisible.value) {
-      return;
+      return null;
     }
     final shownAt = _shownAt;
     if (shownAt != null && _clock.elapsed - shownAt < config.blurGrace) {
-      return;
+      return null;
     }
     _blurHiddenAt = _clock.elapsed;
-    hide();
+    return hide();
   }
 }

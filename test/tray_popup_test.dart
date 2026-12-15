@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart' show FlutterError, FlutterErrorDetails;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/popup.dart';
 import 'package:tray_manager/src/popup/host.dart';
@@ -27,6 +28,7 @@ class FakeHost extends PopupHost {
   Offset position = const Offset(5, 5);
   Offset cursorAt = const Offset(500, 500);
   bool styled = false;
+  bool failRestore = false;
   final List<String> log = <String>[];
 
   final StreamController<TrayMouseEvent> mouse =
@@ -68,6 +70,9 @@ class FakeHost extends PopupHost {
     bool keepVisible = false,
     Rect Function(Rect saved)? placeBounds,
   }) {
+    if (failRestore) {
+      throw StateError('the window is gone');
+    }
     log.add(keepVisible ? 'restoreKeep' : 'restore');
     final (s, v, mi, ma, r) = snapshot as (bool, bool, bool, bool, Rect);
     final placed = placeBounds?.call(r) ?? r;
@@ -543,5 +548,26 @@ void main() {
       expect(a.isVisible.value, isFalse);
       expect(host.styled, isFalse);
     });
+  });
+
+  group('errors from the system', () {
+    test(
+      'a blur that cannot restore the window is reported, not unhandled',
+      () async {
+        final host = FakeHost(id: 301);
+        final popup = TrayPopup.withHost(host, config: quick);
+        await popup.show();
+        final reported = <FlutterErrorDetails>[];
+        final previous = FlutterError.onError;
+        FlutterError.onError = reported.add;
+        addTearDown(() => FlutterError.onError = previous);
+        host.failRestore = true;
+        host.blur();
+        await Future<void>.delayed(Duration.zero);
+        expect(reported, hasLength(1));
+        expect(reported.single.exception, isA<StateError>());
+        expect(popup.isVisible.value, isFalse);
+      },
+    );
   });
 }

@@ -16,6 +16,11 @@ public class TrayManagerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private var localMonitor: Any?
   private var sink: FlutterEventSink?
 
+  deinit {
+    // The engine can go away without cancelling the stream.
+    removeMonitors()
+  }
+
   public static func register(with registrar: FlutterPluginRegistrar) {
     let instance = TrayManagerPlugin()
     let channel = FlutterEventChannel(

@@ -36,6 +36,15 @@ G_DEFINE_TYPE(TrayManagerPlugin, tray_manager_plugin, g_object_get_type())
 
 namespace {
 
+// Xlib's default error handler ends the process, and GDK's aborts it for an
+// error on a connection it does not know. Our own requests are checked with
+// this one instead, for just as long as they take.
+bool g_x_error = false;
+int OnXError(Display*, XErrorEvent*) {
+  g_x_error = true;
+  return 0;
+}
+
 // 0 left, 1 right, 2 middle, 3 other; -1 for the scroll wheel.
 int ButtonOf(int detail) {
   switch (detail) {
@@ -162,8 +171,17 @@ FlMethodErrorResponse* OnListen(FlEventChannel* channel, FlValue* args,
   event_mask.mask_len = sizeof(mask);
   event_mask.mask = mask;
   self->root = DefaultRootWindow(display);
+  g_x_error = false;
+  XErrorHandler previous = XSetErrorHandler(OnXError);
   XISelectEvents(display, self->root, &event_mask, 1);
   XSync(display, False);
+  XSetErrorHandler(previous);
+  if (g_x_error) {
+    XCloseDisplay(display);
+    return fl_method_error_response_new(
+        "unavailable", "The X server refused to report mouse presses.",
+        nullptr);
+  }
 
   self->display = display;
   self->source = g_unix_fd_add(ConnectionNumber(display),

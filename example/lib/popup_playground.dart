@@ -23,6 +23,15 @@ import 'widgets/option_chip.dart';
 import 'widgets/palette.dart';
 
 void main() {
+  // Popups are off on Linux unless the app opts in (see TrayPopup.enableOnLinux):
+  //   flutter run -d linux -t popup_playground.dart --dart-define=LINUX_POPUP=true
+  TrayPopup.enableOnLinux = const bool.fromEnvironment('LINUX_POPUP');
+  if (Platform.isLinux && !TrayPopup.enableOnLinux) {
+    debugPrint(
+      'Popups are off on Linux. Run with --dart-define=LINUX_POPUP=true to try '
+      'them (an Xorg session is the safest; see the README).',
+    );
+  }
   runApp(const PlaygroundApp());
 }
 

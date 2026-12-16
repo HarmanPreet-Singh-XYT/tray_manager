@@ -378,29 +378,38 @@ When the popup and the app's main window are the same window, `TrayPopup` handle
 - **Content that changes size:** `popup.resize(size)`. **Displays changing** while it is open
   moves it back under the icon.
 
-#### What works on Linux
+#### Popups on Linux: off by default
 
-Linux trays are StatusNotifierItems: the panel owns the icon and the protocol tells an app
-nothing about where it is. Most of the popup is the same everywhere (staying on screen, closing,
-double click, sizing); these are the differences. They come from the platform and the desktop's
-rules, so how much applies depends on your session.
+On Linux `TrayPopup` does nothing unless you turn it on, and the tray's native menu is the
+dependable choice. With popups off, `popup.show()` returns false, `hideWindow()` leaves the
+window alone, and `TrayAction.showWindow` still brings the window up, so an app keeps working as a
+normal app with its tray menu. Your code needs no `if (Platform.isLinux)`; `TrayPopup.isEnabled`
+tells you whether popups are on. To use them anyway, early in `main`:
+
+```dart
+TrayPopup.enableOnLinux = true;
+```
+
+Why it is off. Linux trays are StatusNotifierItems: the panel owns the icon, and what an app
+hears depends on the desktop.
 
 | | Linux |
 |---|---|
-| Popup opens on a left click | yes on KDE; on GNOME a click can arrive as a double click |
-| Popup next to the icon | no icon position is reported: it opens at the cursor, which is where the icon was clicked |
+| GNOME (AppIndicator extension) | the app hears **only a double click** (reported as `TrayIconDoubleClickedEvent`). A click and a right click only open the exported menu and never reach the app, so a popup bound to `onClick` can never open: bind it to `onDoubleClick` |
+| KDE and most other hosts | click, right click (when the host does not show the menu itself) and double click arrive; not tested by this package's author |
+| Popup next to the icon | no icon position is reported: it opens at the cursor |
+| Wayland | the compositor places windows, so the popup cannot be put next to the icon. **A window that was hidden and is shown again comes back without its Flutter content (a blank window).** A popup-only app, which hides its window, is broken from the first click; an app with a normal window that never hides it still works |
+| X11 | the popup works: placement, size, restoring the window, opacity |
 | Always on top, off the taskbar, all workspaces | usually on X11; up to the compositor on Wayland |
 | `hideOnBlur` | yes, if the window system reports the focus change |
-| `hideOnClickOutside` | **off**: there is no mouse monitor on Linux, so use `hideOnBlur`, Escape or `autoHideAfter` |
-| Hover, middle click, modifier click on the icon | **off**: they need the icon's position (and the tray reports no middle click) |
-| Right click | KDE reports it; GNOME shows its own menu and never reports it |
+| `hideOnClickOutside`, hover, middle click, modifier click | **off**: there is no mouse monitor on Linux and no icon position, so use `hideOnBlur`, Escape or `autoHideAfter` |
 | Visual effects (blur, ...) | depend on the compositor; check `TrayPopup.isSupported` |
 
-Also: GNOME shows no tray icons without the AppIndicator extension. This package adds no native
-code of its own on Linux, so the build needs nothing beyond what it needed before. Open the popup from a tray menu item (`TrayAction.run` or
-`popup.show()`) if the click itself is not reported on your desktop. If the window cannot be made
-invisible while its content switches (opacity needs a compositor on X11), a brief flash can
-return when the popup opens or closes.
+This package adds no native code of its own on Linux, so the build needs nothing beyond what it
+needed before. GNOME shows no tray icons without the AppIndicator extension. If the window cannot
+be made invisible while its content switches (opacity needs a compositor on X11), a brief flash can
+return when the popup opens or closes. The examples take `--dart-define=LINUX_POPUP=true` to turn
+popups on.
 
 Things to know:
 
@@ -408,7 +417,7 @@ Things to know:
   when the last window closes. In `macos/Runner/AppDelegate.swift` make
   `applicationShouldTerminateAfterLastWindowClosed` return `false`. To keep the app out of the
   Dock, set `LSUIElement` in `Info.plist`.
-- **Linux** differs most; see [What works on Linux](#what-works-on-linux).
+- **Linux** differs most, and popups are off there by default; see [Popups on Linux](#popups-on-linux-off-by-default).
 - `nonActivating` popups never lose focus, so `hideOnBlur` cannot close them; use
   `hideOnClickOutside`, `autoHideAfter` or `onHoverExit`.
 - A transparent `backgroundColor` with `hasShadow` can show a faint outline around rounded

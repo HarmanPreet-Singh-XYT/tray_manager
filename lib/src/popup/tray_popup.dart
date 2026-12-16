@@ -50,6 +50,24 @@ class TrayPopup {
     _host.onDisplaysChanged = () => _guard(reposition);
   }
 
+  /// Whether popups are turned on for Linux. Off by default: on Linux the tray
+  /// host decides what the app hears (GNOME's AppIndicator reports only a double
+  /// click, never a click or a right click), the popup's window cannot be placed
+  /// on Wayland, and a Wayland window that was hidden comes back without its
+  /// content. A native menu is the dependable choice there, so while this is off
+  /// a [TrayPopup] on Linux does nothing: [show] returns false and [hideWindow]
+  /// leaves the window alone, so the app stays a normal app with its tray menu.
+  ///
+  /// Set it to true early in `main`, before the first popup is shown, to use
+  /// popups on Linux anyway (X11 is the safest session for them). It changes
+  /// nothing on other platforms.
+  static bool enableOnLinux = false;
+
+  /// Whether popups work on this platform right now: always except on Linux,
+  /// where [enableOnLinux] decides.
+  static bool get isEnabled =>
+      defaultTargetPlatform != TargetPlatform.linux || enableOnLinux;
+
   final TrayPopupConfig config;
   final PopupHost _host;
 
@@ -95,11 +113,12 @@ class TrayPopup {
   /// Opens the popup, or moves it where it belongs if it is open. Returns
   /// whether the popup is on screen afterwards.
   ///
-  /// False when there is no window, when the window is fullscreen (it cannot
+  /// False when popups are off on this platform ([enableOnLinux]), when there is
+  /// no window, when the window is fullscreen (it cannot
   /// sit under the icon), or when the window is in use as a normal window and
   /// [TrayPopupConfig.whenWindowVisible] says to focus it instead.
   Future<bool> show() async {
-    if (_disposed || !_host.hasWindow) {
+    if (_disposed || !isEnabled || !_host.hasWindow) {
       return false;
     }
 
@@ -327,6 +346,11 @@ class TrayPopup {
   void hideWindow({Duration settle = const Duration(milliseconds: 1500)}) {
     _startupWatch?.cancel();
     _startupWatch = null;
+    if (!isEnabled) {
+      // Without popups the window is the app's only UI: hiding it would leave
+      // nothing to show (see [enableOnLinux]).
+      return;
+    }
     if (_isVisible.value) {
       return;
     }

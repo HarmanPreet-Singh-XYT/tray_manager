@@ -1,4 +1,8 @@
+import 'dart:async' show Timer;
 import 'dart:ui' show Color, Offset, Rect, Size;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
@@ -185,7 +189,58 @@ class NativePopupHost extends PopupHost {
   }
 
   @override
-  Object capture() => _Snapshot(_resolved!, opacity: _concealedOpacity);
+  Object capture() {
+    // Shortly after a restore the window can still report the wrong frame (GTK
+    // goes on measuring its decorations for a while, and a window put back at
+    // 640x867 has read 572x799 half a second later). Nobody resizes a window
+    // in that time, so the frame it was given is the one to save; reading it
+    // back would shrink the window a little on every quick reopen.
+    final restoredAt = _restoredAt;
+    final recent =
+        defaultTargetPlatform == TargetPlatform.linux &&
+        restoredAt != null &&
+        _restoreClock.elapsed - restoredAt < const Duration(seconds: 2);
+    final saved = recent ? _restoredFrame : null;
+    _settleTimer?.cancel();
+    _sizeTimer?.cancel();
+    return _Snapshot(
+      _resolved!,
+      opacity: _concealedOpacity ?? _opacityOf(_resolved!),
+      bounds: saved,
+    );
+  }
+
+  final Stopwatch _restoreClock = Stopwatch()..start();
+  Duration? _restoredAt;
+  Rect? _restoredFrame;
+
+  // On Linux a window's frame size depends on its decorations (the shadow and
+  // the title bar), and GTK and the window manager only change those after the
+  // restyle that [restore] has just asked for. Bounds set in the same call are
+  // worked out with the popup's decorations and land too small (a 640x867
+  // window came back as 428x593). Setting them again once the decorations have
+  // changed gives the saved frame, so this repeats until the window has it.
+  Timer? _settleTimer;
+
+  void _settleBounds(nativeapi.Window window, Rect target) {
+    if (defaultTargetPlatform != TargetPlatform.linux) {
+      return;
+    }
+    var attempts = 0;
+    _settleTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      final now = window.bounds.toRect();
+      final settled =
+          (now.left - target.left).abs() < 1.5 &&
+          (now.top - target.top).abs() < 1.5 &&
+          (now.width - target.width).abs() < 1.5 &&
+          (now.height - target.height).abs() < 1.5;
+      if (settled || ++attempts > 12) {
+        timer.cancel();
+        return;
+      }
+      window.bounds = target.toNative();
+    });
+  }
 
   @override
   void restore(
@@ -195,21 +250,28 @@ class NativePopupHost extends PopupHost {
   }) {
     final window = _resolved!;
     final concealed = _concealedOpacity != null;
-    (snapshot as _Snapshot).applyTo(
+    _settleTimer?.cancel();
+    _sizeTimer?.cancel();
+    final target = (snapshot as _Snapshot).applyTo(
       window,
       keepVisible: keepVisible,
       placeBounds: placeBounds,
     );
+    _setOpacity = snapshot.opacity;
+    _restoredAt = _restoreClock.elapsed;
+    _restoredFrame = target;
+    _settleBounds(window, target);
     if (concealed) {
       // The snapshot's opacity is what reveal brings back; stay invisible
       // until then.
-      _concealedOpacity = window.opacity;
+      _concealedOpacity = snapshot.opacity;
       window.opacity = 0;
     }
   }
 
   @override
   void applyStyle(TrayPopupConfig config) {
+    _settleTimer?.cancel();
     final window = _resolved!;
     // Each of these is a native call that can relayout the window, so one that
     // would change nothing is skipped.
@@ -249,7 +311,8 @@ class NativePopupHost extends PopupHost {
       window.setVisualEffect(effect);
     }
     final opacity = config.opacity;
-    if (opacity != null && window.opacity != opacity) {
+    if (opacity != null && _opacityOf(window) != opacity) {
+      _setOpacity = opacity;
       window.opacity = opacity;
     }
     final Color? backgroundColor = config.backgroundColor;
@@ -266,9 +329,19 @@ class NativePopupHost extends PopupHost {
     if (window == null || _concealedOpacity != null) {
       return;
     }
-    _concealedOpacity = window.opacity;
+    _concealedOpacity = _opacityOf(window);
     window.opacity = 0;
   }
+
+  // GTK cannot be asked for a window's opacity (nativeapi answers 1 on Linux,
+  // whatever was set), so there the last value this host set is the one to
+  // bring back; without it the popup's own opacity would be lost on reveal.
+  double? _setOpacity;
+
+  double _opacityOf(nativeapi.Window window) =>
+      defaultTargetPlatform == TargetPlatform.linux
+      ? (_setOpacity ?? 1.0)
+      : window.opacity;
 
   @override
   void reveal() {
@@ -277,6 +350,7 @@ class NativePopupHost extends PopupHost {
       return;
     }
     _concealedOpacity = null;
+    _setOpacity = opacity;
     _resolved?.opacity = opacity;
   }
 
@@ -297,7 +371,41 @@ class NativePopupHost extends PopupHost {
   void unmaximize() => _resolved?.unmaximize();
 
   @override
-  void setContentSize(Size size) => _resolved?.contentSize = size.toNative();
+  void setContentSize(Size size) {
+    final window = _resolved;
+    if (window == null) {
+      return;
+    }
+    window.contentSize = size.toNative();
+    _settleContentSize(window, size);
+  }
+
+  // The same race as [_settleBounds], from the other side: the request is made
+  // right after the restyle that made the window fixed-size, and GTK can then
+  // hold the window at its old size (a 300x200 popup came up 692x919).
+  Timer? _sizeTimer;
+
+  void _settleContentSize(nativeapi.Window window, Size target) {
+    _sizeTimer?.cancel();
+    if (defaultTargetPlatform != TargetPlatform.linux) {
+      return;
+    }
+    // The size is also sent again whatever the window reports: while the
+    // restyle is under way what it reports is worked out with the old frame.
+    var ticks = 0;
+    _sizeTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      ticks++;
+      final now = window.contentSize.toSize();
+      final matches =
+          (now.width - target.width).abs() < 1.5 &&
+          (now.height - target.height).abs() < 1.5;
+      if (ticks > 12) {
+        timer.cancel();
+      } else if (!matches || ticks == 1 || ticks == 3 || ticks == 6) {
+        window.contentSize = target.toNative();
+      }
+    });
+  }
 
   @override
   Size get frameSize => _resolved?.size.toSize() ?? Size.zero;
@@ -324,6 +432,8 @@ class NativePopupHost extends PopupHost {
 
   @override
   void dispose() {
+    _settleTimer?.cancel();
+    _sizeTimer?.cancel();
     reveal();
     final window = _window;
     final windowListener = _windowListenerId;
@@ -342,7 +452,7 @@ class NativePopupHost extends PopupHost {
 // A window as it was before it became a popup.
 class _Snapshot {
   // [opacity] is the window's own when it is concealed (the window reads 0).
-  _Snapshot(nativeapi.Window window, {double? opacity})
+  _Snapshot(nativeapi.Window window, {double? opacity, Rect? bounds})
     : isFrameless = window.isFrameless,
       isAlwaysOnTop = window.isAlwaysOnTop,
       isVisibleInTaskbar = window.isVisibleInTaskbar,
@@ -357,7 +467,7 @@ class _Snapshot {
       opacity = opacity ?? window.opacity,
       minimumSize = window.minimumSize,
       backgroundColor = window.backgroundColor,
-      bounds = window.bounds.toRect(),
+      bounds = bounds ?? window.bounds.toRect(),
       wasVisible = window.isVisible,
       wasMinimized = window.isMinimized,
       wasMaximized = window.isMaximized;
@@ -379,7 +489,8 @@ class _Snapshot {
   final bool wasMinimized;
   final bool wasMaximized;
 
-  void applyTo(
+  /// Returns the frame the window was asked to have.
+  Rect applyTo(
     nativeapi.Window window, {
     required bool keepVisible,
     Rect Function(Rect saved)? placeBounds,
@@ -408,9 +519,8 @@ class _Snapshot {
     if (window.visualEffect != visualEffect) {
       window.setVisualEffect(visualEffect);
     }
-    if (window.opacity != opacity) {
-      window.opacity = opacity;
-    }
+    // Not compared first: on Linux the window cannot say what it has.
+    window.opacity = opacity;
     window
       ..minimumSize = minimumSize
       ..backgroundColor = backgroundColor;
@@ -418,7 +528,8 @@ class _Snapshot {
     if (onFullScreen != null && window.isVisibleOnFullScreen != onFullScreen) {
       window.setVisibleOnFullScreen(onFullScreen);
     }
-    window.bounds = (placeBounds?.call(bounds) ?? bounds).toNative();
+    final target = placeBounds?.call(bounds) ?? bounds;
+    window.bounds = target.toNative();
     if (wasMaximized) {
       window.maximize();
     }
@@ -430,5 +541,6 @@ class _Snapshot {
         window.hide();
       }
     }
+    return target;
   }
 }

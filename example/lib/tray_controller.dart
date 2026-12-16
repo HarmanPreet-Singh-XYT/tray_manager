@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:nativeapi/nativeapi.dart' as nativeapi show WindowManager;
 import 'package:tray_manager/legacy.dart';
 
 const kGlyphIcon = 'images/tray_icon.png';
@@ -213,6 +214,19 @@ class TrayController extends ChangeNotifier with TrayListener {
         setIcon(kGlyphIcon);
       case 'icon_colour':
         setIcon(kColourIcon);
+      case 'show_window':
+        // The legacy API has no window calls; nativeapi owns the window.
+        Timer.run(() {
+          final window = nativeapi.WindowManager.instance.getCurrent();
+          if (window == null) {
+            return;
+          }
+          if (window.isMinimized) {
+            window.restore();
+          }
+          window.show();
+          window.focus();
+        });
       case 'exit_app':
         // Not from inside the click: let the menu finish closing first.
         Timer.run(() => trayManager.destroy().whenComplete(() => exit(0)));

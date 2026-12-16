@@ -1,5 +1,8 @@
 ## Unreleased
 
+* Popups are off on Linux by default: `TrayPopup.show()` returns false and `hideWindow()` does nothing there, so a Linux app keeps its native tray menu. Set `TrayPopup.enableOnLinux = true` to opt in; `TrayPopup.isEnabled` says whether popups are on. On GNOME only a double click reaches the app, and on Wayland a hidden window comes back blank; see the README.
+* On Linux (when popups are enabled) the window is restored to its saved frame and the popup gets its requested size after GTK has restyled the window, the popup keeps its own `opacity`, and a quick reopen cannot shrink the saved frame.
+* The example's `Show window` menu item restores, shows and focuses the window.
 * Add `package:tray_manager/popup.dart`: `TrayPopup` opens a Flutter window next to
   the tray icon, `TrayPopupConfig` sets where it opens and how it behaves, and
   `TrayBinding` maps clicks and hover on the icon to `TrayAction`s. Stable Flutter

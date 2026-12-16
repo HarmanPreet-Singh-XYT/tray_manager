@@ -17,6 +17,23 @@ flutter run -d linux
 flutter run -d windows
 ```
 
+## Tray popups
+
+The popup demos are separate entry points. `popup_playground.dart` has a chip for every
+option; `popup_main.dart` is a small VPN-style panel whose popup is its only window.
+
+```sh
+flutter run -d macos -t lib/popup_playground.dart
+flutter run -d windows -t lib/popup_main.dart
+```
+
+Popups are off on Linux unless the app opts in (`TrayPopup.enableOnLinux`; see the README's
+"Popups on Linux"). The demos take a define for it; an Xorg session is the safest:
+
+```sh
+flutter run -d linux -t lib/popup_playground.dart --dart-define=LINUX_POPUP=true
+```
+
 ## Looking for the full example?
 
 This one is deliberately small. Several icons at once, animated icons, every native

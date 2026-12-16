@@ -350,8 +350,10 @@ Things to know:
   afterwards.
 - **Hot restart** while the popup is open leaves the native window styled as a popup; restart the
   app. (A hot *reload* is fine.)
-- The example in `example/lib/popup_main.dart` (`flutter run -t lib/popup_main.dart`) has the
-  popup as its only window.
+- **Examples.** `example/lib/popup_playground.dart` (`flutter run -t lib/popup_playground.dart`)
+  is a playground: every `TrayPopupConfig` option and every tray action (click, right click,
+  double click, middle, shift+click, hover) can be changed live, with a log of what each did.
+  `example/lib/popup_main.dart` is the small VPN-style panel with the popup as its only window.
 
 ## Who's using it?
 

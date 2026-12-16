@@ -5,6 +5,8 @@
 /// use it do not carry it.
 library;
 
+export 'package:nativeapi/nativeapi.dart' show VisualEffect;
+
 export 'src/popup/config.dart';
 export 'src/popup/placement.dart'
     show

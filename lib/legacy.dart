@@ -11,6 +11,9 @@ library;
 
 export 'src/menu.dart' show Menu, MenuItem;
 export 'src/menu_behavior.dart';
+
+export 'package:nativeapi/nativeapi.dart' show VisualEffect;
+
 export 'src/popup/config.dart';
 export 'src/popup/mouse_monitor.dart' show TrayModifier;
 export 'src/popup/placement.dart' show TrayPopupAlignment, TrayPopupDirection;

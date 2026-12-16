@@ -4,6 +4,9 @@
   the tray icon, `TrayPopupConfig` sets where it opens and how it behaves, and
   `TrayBinding` maps clicks and hover on the icon to `TrayAction`s. Stable Flutter
   APIs only. The 0.5.x `trayManager` gets `setPopup` and `removePopup`.
+* `VisualEffect` is exported from `popup.dart` and `legacy.dart`, and
+  `example/lib/popup_playground.dart` lets every popup option and tray action be
+  changed live.
 * `TrayPopup.promoteToWindow` and `showWindow` (and `TrayAction.showWindow` /
   `TrayAction.promotePopup`) turn the popup into the normal window, for an
   "open the full app" button or a double click on the icon.

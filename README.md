@@ -378,17 +378,37 @@ When the popup and the app's main window are the same window, `TrayPopup` handle
 - **Content that changes size:** `popup.resize(size)`. **Displays changing** while it is open
   moves it back under the icon.
 
+#### What works on Linux
+
+Linux trays are StatusNotifierItems: the panel owns the icon and the protocol tells an app
+nothing about where it is. Most of the popup is the same everywhere (staying on screen, closing,
+double click, sizing); these are the differences. They come from the platform and the desktop's
+rules, so how much applies depends on your session.
+
+| | X11 (Xorg) | Wayland |
+|---|---|---|
+| Popup opens on a left click | yes (KDE; on GNOME a click can arrive as a double click) | same |
+| Popup next to the icon | no bounds: it opens at the cursor, which is where the icon was clicked | same, and the compositor may ignore the position |
+| Always on top, off the taskbar, all workspaces | usually | up to the compositor |
+| `hideOnBlur` | yes | yes, if the compositor reports focus |
+| `hideOnClickOutside` | clicks in any window | only clicks in X11 (XWayland) windows |
+| Hover, middle click, modifier click on the icon | no (they need the icon's bounds, and the tray reports no middle click) | no |
+| Right click | KDE reports it; GNOME shows its own menu and never reports it | same |
+| Visual effects (blur, ...) | depend on the compositor; check `TrayPopup.isSupported` | same |
+
+Also: GNOME shows no tray icons without the AppIndicator extension, and building needs
+`libx11-dev` and `libxi-dev`. Open the popup from a tray menu item (`TrayAction.run` or
+`popup.show()`) if the click itself is not reported on your desktop. If the window cannot be made
+invisible while its content switches (opacity needs a compositor on X11), a brief flash can
+return when the popup opens or closes.
+
 Things to know:
 
 - **macOS:** a tray app has no window on screen most of the time, and Flutter's template quits
   when the last window closes. In `macos/Runner/AppDelegate.swift` make
   `applicationShouldTerminateAfterLastWindowClosed` return `false`. To keep the app out of the
   Dock, set `LSUIElement` in `Info.plist`.
-- **Linux:** the panel owns the icon, so there are no bounds and no hover, and the system
-  reports no clicks on it at all (so neither middle-click nor modifier-click can be told apart
-  from the panel's own handling). Open the popup from a menu item (`TrayAction.run` or
-  `popup.show()`), where it appears at the cursor. Window placement and stacking are up to the
-  compositor, and not all of the window options take effect.
+- **Linux** differs most; see [What works on Linux](#what-works-on-linux).
 - `nonActivating` popups never lose focus, so `hideOnBlur` cannot close them; use
   `hideOnClickOutside`, `autoHideAfter` or `onHoverExit`.
 - A transparent `backgroundColor` with `hasShadow` can show a faint outline around rounded
@@ -400,8 +420,7 @@ Things to know:
   clicks on X11 windows are seen). With no X server at all, or a refused hook, a debug message
   says the monitor is unavailable instead of failing silently, and `hideOnBlur` still dismisses
   popups. Building on Linux needs `libx11-dev` and `libxi-dev`. It only listens while one of them
-  is in use.
-  use. `TrayMouseMonitor.instance.events` is the raw stream.
+  is in use. `TrayMouseMonitor.instance.events` is the raw stream.
 - **Windows:** a hidden (overflow) tray icon reports the bounds of the overflow button, so hover
   and middle-click there cannot tell the two apart. The mouse monitor does not see presses
   in windows running as administrator, because Windows keeps input to a more privileged window

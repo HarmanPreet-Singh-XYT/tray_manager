@@ -232,4 +232,123 @@ void main() {
       expect(host.log, containsAllInOrder(['frame', 'frame', 'reveal']));
     });
   });
+
+  group('the main UI while the popup is open', () {
+    // A child with state that would be lost if it were rebuilt.
+    final created = <int>[];
+    Widget counter() => _Counter(onCreate: () => created.add(created.length));
+
+    Future<TrayPopup> pump(
+      WidgetTester tester, {
+      bool maintainState = true,
+    }) async {
+      created.clear();
+      final popup = TrayPopup.withHost(FakeHost(id: ++ids));
+      await tester.pumpWidget(
+        app(
+          TrayPopupView(
+            popup: popup,
+            maintainState: maintainState,
+            popupBuilder: (_) => const Text('panel'),
+            child: counter(),
+          ),
+        ),
+      );
+      return popup;
+    }
+
+    testWidgets('keeps its state by default', (tester) async {
+      final popup = await pump(tester);
+      await tester.tap(find.byType(_Counter));
+      await tester.pump();
+      expect(find.text('count 1'), findsOneWidget);
+
+      await tester.runAsync(popup.show);
+      await tester.pump();
+      expect(find.text('panel'), findsOneWidget);
+      // Still there, unseen: not hit-testable, not painted.
+      expect(find.text('count 1', skipOffstage: true), findsNothing);
+      expect(find.text('count 1', skipOffstage: false), findsOneWidget);
+
+      await tester.runAsync(popup.hide);
+      await tester.pump();
+      expect(find.text('count 1'), findsOneWidget);
+      expect(created, hasLength(1));
+    });
+
+    testWidgets('is rebuilt with maintainState: false', (tester) async {
+      final popup = await pump(tester, maintainState: false);
+      await tester.tap(find.byType(_Counter));
+      await tester.pump();
+      await tester.runAsync(popup.show);
+      await tester.pump();
+      await tester.runAsync(popup.hide);
+      await tester.pump();
+      expect(find.text('count 0'), findsOneWidget);
+      expect(created, hasLength(2));
+    });
+
+    testWidgets('does not take taps while the popup is open', (tester) async {
+      final popup = await pump(tester);
+      await tester.runAsync(popup.show);
+      await tester.pump();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.runAsync(popup.hide);
+      await tester.pump();
+      expect(find.text('count 0'), findsOneWidget);
+    });
+
+    testWidgets('is laid out at the size it had, not the popup\'s', (
+      tester,
+    ) async {
+      final popup = TrayPopup.withHost(FakeHost(id: ++ids));
+      Size? seen;
+      await tester.pumpWidget(
+        app(
+          TrayPopupView(
+            popup: popup,
+            popupBuilder: (_) => const SizedBox(width: 50, height: 50),
+            child: LayoutBuilder(
+              builder: (_, constraints) {
+                seen = constraints.biggest;
+                return const SizedBox.expand();
+              },
+            ),
+          ),
+        ),
+      );
+      final normal = seen;
+      await tester.binding.setSurfaceSize(const Size(200, 150));
+      await tester.runAsync(popup.show);
+      await tester.pump();
+      expect(seen, normal);
+      await tester.binding.setSurfaceSize(null);
+    });
+  });
+}
+
+class _Counter extends StatefulWidget {
+  const _Counter({required this.onCreate});
+
+  final VoidCallback onCreate;
+
+  @override
+  State<_Counter> createState() => _CounterState();
+}
+
+class _CounterState extends State<_Counter> {
+  int count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onCreate();
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onTap: () => setState(() => count++),
+    child: Center(child: Text('count $count')),
+  );
 }

@@ -1,6 +1,6 @@
 import 'dart:ui' show Color, Offset, Rect, Size;
 
-import 'package:flutter/scheduler.dart' show SchedulerBinding;
+import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart'
     show
@@ -57,6 +57,10 @@ abstract class PopupHost {
   /// frames, an invisible one does. Idempotent. [reveal] undoes it.
   void conceal();
   void reveal();
+
+  /// Whether a frame is being built or drawn right now. Changing the native
+  /// window then can start another frame inside it, which Flutter does not allow.
+  bool get inFrame;
 
   /// Completes once a frame has been drawn (or soon, if none can be: a hidden
   /// window may get no frames). Lets content that depends on the popup being
@@ -263,6 +267,10 @@ class NativePopupHost extends PopupHost {
     _concealedOpacity = null;
     _resolved?.opacity = opacity;
   }
+
+  @override
+  bool get inFrame =>
+      SchedulerBinding.instance.schedulerPhase != SchedulerPhase.idle;
 
   @override
   Future<void> nextFrame() => Future.any<void>([

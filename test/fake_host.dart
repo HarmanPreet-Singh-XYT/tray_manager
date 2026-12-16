@@ -27,6 +27,9 @@ class FakeHost extends PopupHost {
   Offset cursorAt = const Offset(500, 500);
   bool styled = false;
   bool failRestore = false;
+  bool failStyle = false;
+  @override
+  bool inFrame = false;
   final List<String> log = <String>[];
 
   final StreamController<TrayMouseEvent> mouse =
@@ -84,6 +87,9 @@ class FakeHost extends PopupHost {
 
   @override
   void applyStyle(TrayPopupConfig config) {
+    if (failStyle) {
+      throw StateError('cannot restyle');
+    }
     log.add('style');
     styled = true;
   }

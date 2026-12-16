@@ -62,6 +62,7 @@ class TrayPopupView extends StatelessWidget {
     required this.popupBuilder,
     required this.child,
     this.dismissOnEscape = true,
+    this.maintainState = true,
   });
 
   final TrayPopup popup;
@@ -73,26 +74,90 @@ class TrayPopupView extends StatelessWidget {
   /// Closes the popup on Escape; see [TrayPopupDismissOnEscape].
   final bool dismissOnEscape;
 
+  /// Keeps [child] alive, with its state (scroll positions, form input,
+  /// navigation), while the popup is open: it stays in the tree, unseen, laid
+  /// out at the size it had, with its animations paused and without focus. With
+  /// false it is removed and built again when the popup closes.
+  final bool maintainState;
+
   @override
   Widget build(BuildContext context) {
     return ValueListenableBuilder<bool>(
       valueListenable: popup.isVisible,
       child: child,
       builder: (context, open, closed) {
-        if (!open) {
-          return closed!;
+        Widget? content;
+        if (open) {
+          content = TrayPopupScope(
+            popup: popup,
+            child: Builder(builder: popupBuilder),
+          );
+          if (dismissOnEscape) {
+            content = TrayPopupDismissOnEscape(popup: popup, child: content);
+          }
+          if (popup.config.sizing == TrayPopupSizing.content) {
+            content = _FitToContent(popup: popup, child: content);
+          }
         }
-        Widget content = TrayPopupScope(
-          popup: popup,
-          child: Builder(builder: popupBuilder),
+        if (!maintainState) {
+          return content ?? closed!;
+        }
+        // The child keeps its place in the tree (first of the stack) so that
+        // its state survives the popup opening.
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Offstage(
+              offstage: open,
+              child: TickerMode(
+                enabled: !open,
+                child: ExcludeFocus(
+                  excluding: open,
+                  child: _KeepSize(open: open, child: closed!),
+                ),
+              ),
+            ),
+            ?content,
+          ],
         );
-        if (dismissOnEscape) {
-          content = TrayPopupDismissOnEscape(popup: popup, child: content);
+      },
+    );
+  }
+}
+
+// Lays the child out at the size it had while the popup was closed, so that
+// the popup's (usually smaller) window does not relayout it, or break a layout
+// that depends on its size.
+class _KeepSize extends StatefulWidget {
+  const _KeepSize({required this.open, required this.child});
+
+  final bool open;
+  final Widget child;
+
+  @override
+  State<_KeepSize> createState() => _KeepSizeState();
+}
+
+class _KeepSizeState extends State<_KeepSize> {
+  BoxConstraints? _last;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!widget.open) {
+          _last = constraints;
         }
-        if (popup.config.sizing == TrayPopupSizing.content) {
-          content = _FitToContent(popup: popup, child: content);
-        }
-        return content;
+        final use = _last ?? constraints;
+        // The same widgets whether open or not, or the child's state is lost.
+        return OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: use.maxWidth,
+          maxWidth: use.maxWidth,
+          minHeight: use.maxHeight,
+          maxHeight: use.maxHeight,
+          child: widget.child,
+        );
       },
     );
   }

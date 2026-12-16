@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect, Size;
 
 import 'package:flutter/foundation.dart';
@@ -72,6 +73,7 @@ class TrayPopup {
   // While a show waits for the first frame, a resize needs one more.
   bool _opening = false;
   bool _resizedWhileOpening = false;
+  bool _placePending = false;
 
   final ValueNotifier<bool> _isVisible = ValueNotifier<bool>(false);
 
@@ -115,37 +117,54 @@ class TrayPopup {
       _saved = _host.capture();
       _windowWasVisible = _host.isVisible;
       _openByWindow[windowId] = this;
-      if (_host.isMinimized) {
-        _host.unminimize();
-      }
-      if (_host.isMaximized) {
-        _host.unmaximize();
-      }
-      _host.applyStyle(config);
-      // Invisible, not hidden: only a window that is on screen draws frames.
-      // Otherwise the old content shows for a frame at the popup's size.
-      _host.conceal();
-      _place();
+      // A focus change while the window restyles is not the user leaving.
+      _shownAt = _clock.elapsed;
       final epoch = ++_epoch;
-      _host.show(inactive: true);
-      // The content that depends on the popup being open switches while the
-      // window is invisible, and is drawn before anyone sees it.
-      _opening = true;
-      _resizedWhileOpening = false;
-      _isVisible.value = true;
-      await _host.nextFrame();
-      if (_resizedWhileOpening && _epoch == epoch) {
-        // The content was measured and the window resized: draw it at the new
-        // size before anyone sees it.
+      try {
+        if (_host.isMinimized) {
+          _host.unminimize();
+        }
+        if (_host.isMaximized) {
+          _host.unmaximize();
+        }
+        _host.applyStyle(config);
+        // Invisible, not hidden: only a window that is on screen draws frames.
+        // Otherwise the old content shows for a frame at the popup's size.
+        _host.conceal();
+        _place();
+        _host.show(inactive: true);
+        // The content that depends on the popup being open switches while the
+        // window is invisible, and is drawn before anyone sees it.
+        _opening = true;
+        _resizedWhileOpening = false;
+        _isVisible.value = true;
         await _host.nextFrame();
+        _flushPlace();
+        if (_resizedWhileOpening && _epoch == epoch) {
+          // The content was measured and the window resized: draw it at the new
+          // size before anyone sees it.
+          await _host.nextFrame();
+        }
+      } catch (_) {
+        // Never leave an invisible window behind.
+        if (_epoch == epoch) {
+          _abortOpen();
+        }
+        rethrow;
       }
-      _opening = false;
+      if (_epoch == epoch) {
+        _opening = false;
+      }
       if (_epoch != epoch || !_isVisible.value || _disposed) {
         return false;
       }
       _host.reveal();
     } else {
       _place();
+      if (_opening) {
+        // The show that is already under way finishes the job.
+        return true;
+      }
     }
 
     _shownAt = _clock.elapsed;
@@ -179,6 +198,7 @@ class TrayPopup {
     }
     final reshow = _windowWasVisible;
     _isVisible.value = false;
+    _opening = false;
     _epoch++;
     _mouseSubscription?.cancel();
     _mouseSubscription = null;
@@ -196,6 +216,20 @@ class TrayPopup {
       // Hidden again: give it its own opacity back, not the concealed one.
       _host.reveal();
     }
+  }
+
+  void _abortOpen() {
+    _epoch++;
+    _opening = false;
+    _isVisible.value = false;
+    _mouseSubscription?.cancel();
+    _mouseSubscription = null;
+    try {
+      _release();
+    } catch (_) {
+      // The window may be gone; the rest still has to happen.
+    }
+    _host.reveal();
   }
 
   // Makes a window that is back to normal visible once its content is drawn,
@@ -232,6 +266,7 @@ class TrayPopup {
     final popupBounds = _host.bounds;
     final workArea = _host.workAreaAround(popupBounds);
     _isVisible.value = false;
+    _opening = false;
     _epoch++;
     _mouseSubscription?.cancel();
     _mouseSubscription = null;
@@ -303,16 +338,44 @@ class TrayPopup {
   /// With [TrayPopupSizing.content] the size is kept between
   /// [TrayPopupConfig.minSize] and [TrayPopupConfig.maxSize].
   void resize(Size size) {
+    if (!size.width.isFinite ||
+        !size.height.isFinite ||
+        size.width <= 0 ||
+        size.height <= 0) {
+      // A window of no size is not a popup; measuring an empty widget is the
+      // usual way to get here.
+      return;
+    }
     final clamped = _clampSize(size);
     if (clamped == _size) {
       return;
     }
     _size = clamped;
+    if (!_isVisible.value) {
+      return;
+    }
+    if (_opening) {
+      _resizedWhileOpening = true;
+    }
+    if (_host.inFrame) {
+      // The content reports its size from inside a frame, and resizing the
+      // window there would start a frame inside the frame. The size is known
+      // now; the window follows as soon as the frame is over (and a show that
+      // is waiting for that frame applies it itself before revealing).
+      _placePending = true;
+      scheduleMicrotask(_flushPlace);
+    } else {
+      _place();
+    }
+  }
+
+  void _flushPlace() {
+    if (!_placePending) {
+      return;
+    }
+    _placePending = false;
     if (_isVisible.value) {
       _place();
-      if (_opening) {
-        _resizedWhileOpening = true;
-      }
     }
   }
 
@@ -320,9 +383,12 @@ class TrayPopup {
     if (config.sizing != TrayPopupSizing.content) {
       return size;
     }
+    // minSize wins if the two disagree; clamp itself would throw.
+    final minWidth = math.max(config.minSize.width, 1.0);
+    final minHeight = math.max(config.minSize.height, 1.0);
     return Size(
-      size.width.clamp(config.minSize.width, config.maxSize.width),
-      size.height.clamp(config.minSize.height, config.maxSize.height),
+      size.width.clamp(minWidth, math.max(config.maxSize.width, minWidth)),
+      size.height.clamp(minHeight, math.max(config.maxSize.height, minHeight)),
     );
   }
 
@@ -391,16 +457,31 @@ class TrayPopup {
   );
 
   void _place() {
-    _host.setContentSize(_size);
+    final anchor = _anchorRect();
+    final workArea = _host.workAreaAround(anchor);
+    var size = _size;
+    if (config.sizing == TrayPopupSizing.content) {
+      // Content may be bigger than a small display.
+      size = Size(
+        math.min(
+          size.width,
+          math.max(workArea.width - 2 * config.screenMargin, 1),
+        ),
+        math.min(
+          size.height,
+          math.max(workArea.height - 2 * config.screenMargin, 1),
+        ),
+      );
+    }
+    _host.setContentSize(size);
     // The frame the platform actually gave: it may differ from what was asked
     // for (minimum sizes, a title bar).
     final frame = _host.frameSize;
-    final anchor = _anchorRect();
     _host.setPosition(
       computePopupPosition(
         anchor: anchor,
         size: frame,
-        workArea: _host.workAreaAround(anchor),
+        workArea: workArea,
         alignment: config.alignment,
         direction: config.direction,
         offset: config.offset,
@@ -426,7 +507,9 @@ class TrayPopup {
   }
 
   FutureOr<void> _onMouse(TrayMouseEvent event) {
-    if (!_isVisible.value || _host.bounds.contains(event.position)) {
+    if (!_isVisible.value ||
+        _opening ||
+        _host.bounds.contains(event.position)) {
       return null;
     }
     final shownAt = _shownAt;
@@ -440,7 +523,7 @@ class TrayPopup {
   }
 
   FutureOr<void> _onBlur() {
-    if (!config.hideOnBlur || !_isVisible.value) {
+    if (!config.hideOnBlur || !_isVisible.value || _opening) {
       return null;
     }
     final shownAt = _shownAt;

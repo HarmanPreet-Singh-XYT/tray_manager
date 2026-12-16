@@ -287,6 +287,11 @@ runApp(
   changes, between `minSize` and `maxSize` (default up to 640×900). The content then gets loose
   constraints and should size itself (`Column(mainAxisSize: MainAxisSize.min)`, `SizedBox`, ...);
   anything that expands to fill takes `maxSize`.
+- **Your normal UI keeps its state** while the popup is open (scroll positions, form input,
+  navigation): it stays in the tree, unseen, laid out at the size it had, with its animations
+  paused and without focus. `maintainState: false` removes it and builds it again instead.
+- A content-sized popup never gets bigger than the display (minus `screenMargin`), and a size of
+  nothing or not a number is ignored.
 - Inside `popupBuilder`, `TrayPopupScope.of(context)` is the popup, so a button can call
   `hide()` or `promoteToWindow()` without being handed it. Escape closes the popup
   (`dismissOnEscape: false` turns that off).

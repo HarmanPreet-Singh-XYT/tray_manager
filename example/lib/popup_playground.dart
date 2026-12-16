@@ -77,7 +77,9 @@ class Playground extends StatefulWidget {
 class _PlaygroundState extends State<Playground> {
   // --- the popup ----------------------------------------------------------
   Size size = const Size(320, 360);
-  TrayPopupSizing sizing = TrayPopupSizing.fixed;
+  TrayPopupSizing sizing = const bool.fromEnvironment('FIT')
+      ? TrayPopupSizing.content
+      : TrayPopupSizing.fixed;
   TrayPopupAnchor anchor = TrayPopupAnchor.trayIcon;
   TrayPopupAlignment alignment = TrayPopupAlignment.center;
   TrayPopupDirection direction = TrayPopupDirection.auto;

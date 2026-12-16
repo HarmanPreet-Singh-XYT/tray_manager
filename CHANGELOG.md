@@ -11,6 +11,10 @@
   otherwise, `TrayPopupScope.of(context)` gives that UI its popup, and
   `TrayPopupConfig.sizing` / `minSize` / `maxSize` let the window follow the size
   of the popup's content.
+* `TrayPopupView` keeps the app's own UI alive while the popup is open
+  (`maintainState`); a blur or outside press while the popup is still opening is
+  ignored; a failure while opening leaves no invisible window behind; a window
+  resize reported from inside a frame waits for the frame to end.
 * Opening and closing a popup no longer flashes the wrong content: the window is
   made invisible (not hidden, since a hidden window draws no frames), the content
   that depends on the popup being open switches, and one frame is drawn before the

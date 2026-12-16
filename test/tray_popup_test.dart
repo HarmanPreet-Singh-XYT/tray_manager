@@ -537,4 +537,175 @@ void main() {
       },
     );
   });
+
+  group('while opening', () {
+    test('a blur before the first frame does not close the popup', () async {
+      final host = FakeHost(id: 601);
+      final popup = TrayPopup.withHost(host, config: quick);
+      final gate = host.frameGate = Completer<void>();
+      final opening = popup.show();
+      await Future<void>.delayed(Duration.zero);
+      host.blur();
+      expect(popup.isVisible.value, isTrue);
+      host.frameGate = null;
+      gate.complete();
+      expect(await opening, isTrue);
+      expect(popup.isVisible.value, isTrue);
+    });
+
+    test('a press outside before the first frame does not close it', () async {
+      final host = FakeHost(id: 602);
+      final popup = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(hideOnClickOutside: true),
+      );
+      final gate = host.frameGate = Completer<void>();
+      final opening = popup.show();
+      await Future<void>.delayed(Duration.zero);
+      host.mouse.add(
+        const TrayMouseEvent(
+          position: Offset(5, 900),
+          button: TrayMouseButton.left,
+          modifiers: <TrayModifier>{},
+        ),
+      );
+      expect(popup.isVisible.value, isTrue);
+      host.frameGate = null;
+      gate.complete();
+      await opening;
+    });
+
+    test('a second show waits for the first instead of activating', () async {
+      final host = FakeHost(id: 603);
+      final popup = TrayPopup.withHost(host, config: quick);
+      final gate = host.frameGate = Completer<void>();
+      final first = popup.show();
+      await Future<void>.delayed(Duration.zero);
+      expect(await popup.show(), isTrue);
+      expect(host.log, isNot(contains('show')));
+      expect(host.log, isNot(contains('focus')));
+      host.frameGate = null;
+      gate.complete();
+      await first;
+      expect(host.log, containsAllInOrder(['reveal', 'show', 'focus']));
+    });
+
+    test('a failure while opening leaves nothing invisible behind', () async {
+      final host = FakeHost(id: 604)..failStyle = true;
+      final popup = TrayPopup.withHost(host, config: quick);
+      await expectLater(popup.show(), throwsStateError);
+      expect(popup.isVisible.value, isFalse);
+      expect(host.log, contains('reveal'));
+      // And it can be used again.
+      host.failStyle = false;
+      expect(await popup.show(), isTrue);
+    });
+  });
+
+  group('sizes', () {
+    const content = TrayPopupConfig(
+      sizing: TrayPopupSizing.content,
+      blurGrace: Duration.zero,
+      minSize: Size(100, 100),
+      maxSize: Size(9999, 9999),
+    );
+
+    test('a size of nothing, or not a number, is ignored', () async {
+      final host = FakeHost(id: 611);
+      final popup = TrayPopup.withHost(host, config: content);
+      await popup.show();
+      host.log.clear();
+      popup.resize(Size.zero);
+      popup.resize(const Size(double.infinity, 50));
+      popup.resize(const Size(double.nan, 50));
+      popup.resize(const Size(-5, 50));
+      expect(host.log, isEmpty);
+    });
+
+    test('a minSize bigger than maxSize does not throw', () async {
+      final host = FakeHost(id: 612);
+      final popup = TrayPopup.withHost(
+        host,
+        config: content.copyWith(
+          minSize: const Size(500, 500),
+          maxSize: const Size(200, 200),
+        ),
+      );
+      await popup.show();
+      popup.resize(const Size(300, 300));
+      expect(host.frame, const Size(500, 500));
+    });
+
+    test('content bigger than the display is kept inside it', () async {
+      final host = FakeHost(id: 613);
+      final popup = TrayPopup.withHost(host, config: content);
+      await popup.show();
+      popup.resize(const Size(5000, 5000));
+      // The display's work area is 1920 x 1056; the margin is 8 on each side.
+      expect(host.frame, const Size(1904, 1040));
+    });
+
+    test('a fixed size is not clamped by min and max', () async {
+      final host = FakeHost(id: 614);
+      final popup = TrayPopup.withHost(
+        host,
+        config: const TrayPopupConfig(
+          maxSize: Size(50, 50),
+          blurGrace: Duration.zero,
+        ),
+      );
+      await popup.show();
+      popup.resize(const Size(400, 300));
+      expect(host.frame, const Size(400, 300));
+    });
+  });
+
+  group('resizing from inside a frame', () {
+    test('the window follows after the frame, not during it', () async {
+      final host = FakeHost(id: 621);
+      final popup = TrayPopup.withHost(
+        host,
+        config: const TrayPopupConfig(
+          sizing: TrayPopupSizing.content,
+          blurGrace: Duration.zero,
+        ),
+      );
+      await popup.show();
+      host.log.clear();
+      host.inFrame = true;
+      popup.resize(const Size(222, 111));
+      expect(host.log, isEmpty);
+      host.inFrame = false;
+      await Future<void>.delayed(Duration.zero);
+      expect(host.log, contains('size 222x111'));
+    });
+
+    test(
+      'a size reported during the first frame is applied before reveal',
+      () async {
+        final host = FakeHost(id: 622);
+        final popup = TrayPopup.withHost(
+          host,
+          config: const TrayPopupConfig(
+            sizing: TrayPopupSizing.content,
+            blurGrace: Duration.zero,
+          ),
+        );
+        final gate = host.frameGate = Completer<void>();
+        final opening = popup.show();
+        await Future<void>.delayed(Duration.zero);
+        host.inFrame = true;
+        popup.resize(const Size(240, 130));
+        host.inFrame = false;
+        host.frameGate = null;
+        gate.complete();
+        await opening;
+        expect(
+          host.log,
+          containsAllInOrder(['size 240x130', 'frame', 'reveal']),
+        );
+        expect(host.frame, const Size(240, 130));
+      },
+    );
+  });
 }

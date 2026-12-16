@@ -243,6 +243,36 @@ void main() {
     },
   );
 
+  test(
+    'a menu popup of its own size replaces the main popup and back',
+    () async {
+      final host = FakeHost(id: 8, visible: true);
+      final main = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(size: const Size(320, 420)),
+      );
+      final menu = TrayPopup.withHost(
+        host,
+        config: quick.copyWith(
+          size: const Size(180, 200),
+          alignment: TrayPopupAlignment.end,
+        ),
+      );
+      await main.show();
+      expect(host.frame, const Size(320, 420));
+      await menu.show();
+      expect(main.isVisible.value, isFalse);
+      expect(menu.isVisible.value, isTrue);
+      expect(host.frame, const Size(180, 200));
+      await main.show();
+      expect(menu.isVisible.value, isFalse);
+      expect(host.frame, const Size(320, 420));
+      await main.hide();
+      expect(host.styled, isFalse);
+      expect(host.visible, isTrue);
+    },
+  );
+
   test('without tray bounds the popup opens at the cursor', () async {
     final host = FakeHost(tray: Rect.zero);
     host.cursorAt = const Offset(800, 600);

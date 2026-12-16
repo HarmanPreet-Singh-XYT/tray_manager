@@ -297,6 +297,37 @@ runApp(
   (`dismissOnEscape: false` turns that off).
 - Several popups on one window: nest the views, the inner one as the `child` of the outer.
 
+#### Your own menu instead of the native one
+
+A right click can open a second popup, styled like the rest of your app, in place of the
+native menu. Each popup has its own size, placement and options, and they share the app's one
+window, so opening one closes the other:
+
+```dart
+final main = TrayPopup(trayIcon: trayIcon, config: const TrayPopupConfig(size: Size(320, 420)));
+final menu = TrayPopup(
+  trayIcon: trayIcon,
+  config: const TrayPopupConfig(size: Size(200, 240), alignment: TrayPopupAlignment.end),
+);
+TrayBinding(
+  trayIcon: trayIcon,
+  popup: main,
+  onClick: TrayAction.togglePopup,
+  onRightClick: TrayAction.popup(menu),
+);
+
+// Nest the views, the inner one is the outer one's `child`:
+TrayPopupView(
+  popup: main,
+  popupBuilder: (_) => const MainPanel(),
+  child: TrayPopupView(popup: menu, popupBuilder: (_) => const MenuPanel(), child: const MyApp()),
+);
+```
+
+Do not set a native menu on the icon (or call `setContextMenuTrigger(ContextMenuTrigger.none)`),
+or both would open. On Linux, GNOME shows the exported menu itself and never reports the right
+click, so there a native menu is the only right-click option.
+
 #### A small popup and the full window
 
 Right-click can keep the native menu, a click can open the popup, and a double click can open the

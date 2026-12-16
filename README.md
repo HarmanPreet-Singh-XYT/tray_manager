@@ -385,19 +385,19 @@ nothing about where it is. Most of the popup is the same everywhere (staying on 
 double click, sizing); these are the differences. They come from the platform and the desktop's
 rules, so how much applies depends on your session.
 
-| | X11 (Xorg) | Wayland |
-|---|---|---|
-| Popup opens on a left click | yes (KDE; on GNOME a click can arrive as a double click) | same |
-| Popup next to the icon | no bounds: it opens at the cursor, which is where the icon was clicked | same, and the compositor may ignore the position |
-| Always on top, off the taskbar, all workspaces | usually | up to the compositor |
-| `hideOnBlur` | yes | yes, if the compositor reports focus |
-| `hideOnClickOutside` | clicks in any window | only clicks in X11 (XWayland) windows |
-| Hover, middle click, modifier click on the icon | no (they need the icon's bounds, and the tray reports no middle click) | no |
-| Right click | KDE reports it; GNOME shows its own menu and never reports it | same |
-| Visual effects (blur, ...) | depend on the compositor; check `TrayPopup.isSupported` | same |
+| | Linux |
+|---|---|
+| Popup opens on a left click | yes on KDE; on GNOME a click can arrive as a double click |
+| Popup next to the icon | no icon position is reported: it opens at the cursor, which is where the icon was clicked |
+| Always on top, off the taskbar, all workspaces | usually on X11; up to the compositor on Wayland |
+| `hideOnBlur` | yes, if the window system reports the focus change |
+| `hideOnClickOutside` | **off**: there is no mouse monitor on Linux, so use `hideOnBlur`, Escape or `autoHideAfter` |
+| Hover, middle click, modifier click on the icon | **off**: they need the icon's position (and the tray reports no middle click) |
+| Right click | KDE reports it; GNOME shows its own menu and never reports it |
+| Visual effects (blur, ...) | depend on the compositor; check `TrayPopup.isSupported` |
 
-Also: GNOME shows no tray icons without the AppIndicator extension, and building needs
-`libx11-dev` and `libxi-dev`. Open the popup from a tray menu item (`TrayAction.run` or
+Also: GNOME shows no tray icons without the AppIndicator extension. This package adds no native
+code of its own on Linux, so the build needs nothing beyond what it needed before. Open the popup from a tray menu item (`TrayAction.run` or
 `popup.show()`) if the click itself is not reported on your desktop. If the window cannot be made
 invisible while its content switches (opacity needs a compositor on X11), a brief flash can
 return when the popup opens or closes.
@@ -415,12 +415,10 @@ Things to know:
   content; set `hasShadow: false` and draw your own shadow if that bothers you.
 - **The mouse monitor.** The system tray API reports only whole left and right clicks. Middle-click,
   modifier keys during a click and `hideOnClickOutside` use a small native monitor that ships with
-  this package: Swift on macOS (no permission needed for mouse events), a low-level mouse hook on
-  Windows, XInput2 on Linux (X11 only: Wayland keeps presses from other apps, so there only
-  clicks on X11 windows are seen). With no X server at all, or a refused hook, a debug message
-  says the monitor is unavailable instead of failing silently, and `hideOnBlur` still dismisses
-  popups. Building on Linux needs `libx11-dev` and `libxi-dev`. It only listens while one of them
-  is in use. `TrayMouseMonitor.instance.events` is the raw stream.
+  this package: Swift on macOS (no permission needed for mouse events) and a low-level mouse hook
+  on Windows. There is none on Linux, where those features do nothing. A refused hook prints a
+  debug message instead of failing silently, and `hideOnBlur` still dismisses popups. It only
+  listens while one of them is in use. `TrayMouseMonitor.instance.events` is the raw stream.
 - **Windows:** a hidden (overflow) tray icon reports the bounds of the overflow button, so hover
   and middle-click there cannot tell the two apart. The mouse monitor does not see presses
   in windows running as administrator, because Windows keeps input to a more privileged window

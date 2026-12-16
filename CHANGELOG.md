@@ -33,8 +33,8 @@
   made a click on the popup look like one outside it).
 * `hideOnClickOutside` is on by default (window blur is unreliable on Windows).
 * `onMiddleClick`, `modifierClicks` and `hideOnClickOutside` use a native mouse
-  monitor bundled with the package (Swift on macOS, a low-level hook on Windows,
-  XInput2 on Linux/X11). Linux builds need `libx11-dev` and `libxi-dev`.
+  monitor bundled with the package (Swift on macOS, a low-level hook on Windows).
+  There is no native code of its own on Linux: those three do nothing there.
 
 ## 0.9.2
 

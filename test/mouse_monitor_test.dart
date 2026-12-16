@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tray_manager/popup.dart';
 
@@ -32,5 +33,14 @@ void main() {
   test('something that is not a press is ignored', () {
     expect(TrayMouseMonitor.decode('nope'), isNull);
     expect(TrayMouseMonitor.decode(null), isNull);
+  });
+
+  test('on Linux there is no monitor: the stream is empty and does not fail', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    // A fresh instance state is not available (it is a singleton), so check the
+    // stream a listener would get on a platform without the native part.
+    final events = await TrayMouseMonitor.instance.events.toList();
+    expect(events, isEmpty);
   });
 }

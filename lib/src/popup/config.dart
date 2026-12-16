@@ -104,7 +104,7 @@ class TrayPopupConfig {
   /// which never loses focus because it never had it. On by default, because
   /// the window focus events behind [hideOnBlur] are not reliable everywhere
   /// (on Windows they sometimes do not arrive). Needs the mouse monitor,
-  /// so it does nothing on Wayland.
+  /// so it does nothing on Linux.
   final bool hideOnClickOutside;
 
   /// A blur this soon after showing is ignored; some platforms bounce focus

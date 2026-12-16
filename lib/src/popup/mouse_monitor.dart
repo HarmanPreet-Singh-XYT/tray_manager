@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugPrint, defaultTargetPlatform, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show PointToOffset;
@@ -61,9 +62,10 @@ class TrayMouseEvent {
 /// what the system tray API does not report: the middle button, modifier keys
 /// held during a click, and clicks away from a popup.
 ///
-/// Backed by a small native part (macOS, Windows, and Linux on X11) that only
-/// listens while someone listens to [events]. Where the platform does not allow
-/// it (Wayland), [events] simply never emits.
+/// Backed by a small native part (macOS and Windows) that only listens while
+/// someone listens to [events]. On Linux there is none, so [events] never emits
+/// there: the tray reports no icon position to match a middle click against, and
+/// Wayland hides other apps' clicks.
 class TrayMouseMonitor {
   TrayMouseMonitor._();
 
@@ -92,8 +94,14 @@ class TrayMouseMonitor {
     }
   }
 
-  Stream<TrayMouseEvent> get events =>
-      _events ??= _channel.receiveBroadcastStream().transform(
+  Stream<TrayMouseEvent> get events => _events ??= _supported
+      ? _listen()
+      : const Stream<TrayMouseEvent>.empty().asBroadcastStream();
+
+  static bool get _supported => defaultTargetPlatform != TargetPlatform.linux;
+
+  Stream<TrayMouseEvent> _listen() =>
+      _channel.receiveBroadcastStream().transform(
         StreamTransformer<dynamic, TrayMouseEvent>.fromHandlers(
           handleData: (data, sink) {
             final event = decode(data);

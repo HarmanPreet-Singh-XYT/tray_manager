@@ -6,6 +6,7 @@
 #include <flutter/standard_method_codec.h>
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -18,19 +19,21 @@ namespace {
 using Sink = flutter::EventSink<flutter::EncodableValue>;
 using StreamError = flutter::StreamHandlerError<flutter::EncodableValue>;
 
-// A low-level hook is not tied to a window or an engine, so there is one hook
-// for the process and a listener per engine (plugin instance) that wants the
-// presses. The hook is called on the thread that installed it, normally the
-// platform thread like the stream handlers, but engines on other threads are
-// possible, so the list is guarded; the lock is only held to copy it, never
+// A low-level hook is not tied to a window or an engine. It is called on the
+// thread that installed it, and a sink may only be called on the thread of its
+// engine, so each thread that has a listener installs a hook, and that hook only
+// serves the listeners of its own thread. Normally that is the platform thread
+// and so one hook for the process, but engines on other threads are possible.
+// The lists are guarded; the lock is only held to copy or change them, never
 // while a sink is called.
 struct Listener {
   const void* owner;
   std::shared_ptr<Sink> sink;
+  DWORD thread;
 };
 
 std::mutex g_mutex;
-HHOOK g_hook = nullptr;
+std::map<DWORD, HHOOK> g_hooks;  // by the thread that installed the hook
 std::vector<Listener> g_listeners;
 
 // The physical state of the key. GetKeyState would give the state as of the
@@ -62,14 +65,16 @@ LRESULT CALLBACK MouseProc(int code, WPARAM wparam, LPARAM lparam) {
     const int button = ButtonOf(wparam);
     if (button >= 0) {
       try {
-        // A copy of the sinks, so a listener that goes away while a sink is
-        // being called cannot pull one out from under the loop.
+        // A copy of this thread's sinks, so a listener that goes away while a
+        // sink is being called cannot pull one out from under the loop.
+        const DWORD thread = GetCurrentThreadId();
         std::vector<std::shared_ptr<Sink>> sinks;
         {
           std::lock_guard<std::mutex> lock(g_mutex);
-          sinks.reserve(g_listeners.size());
           for (const Listener& listener : g_listeners) {
-            sinks.push_back(listener.sink);
+            if (listener.thread == thread) {
+              sinks.push_back(listener.sink);
+            }
           }
         }
         if (sinks.empty()) {
@@ -104,9 +109,18 @@ void RemoveListener(const void* owner) {
       std::remove_if(g_listeners.begin(), g_listeners.end(),
                      [owner](const Listener& l) { return l.owner == owner; }),
       g_listeners.end());
-  if (g_listeners.empty() && g_hook != nullptr) {
-    UnhookWindowsHookEx(g_hook);
-    g_hook = nullptr;
+  // A hook whose thread has no listener left has nobody to serve.
+  for (auto it = g_hooks.begin(); it != g_hooks.end();) {
+    const DWORD thread = it->first;
+    const bool used =
+        std::any_of(g_listeners.begin(), g_listeners.end(),
+                    [thread](const Listener& l) { return l.thread == thread; });
+    if (used) {
+      ++it;
+    } else {
+      UnhookWindowsHookEx(it->second);
+      it = g_hooks.erase(it);
+    }
   }
 }
 
@@ -114,14 +128,16 @@ void RemoveListener(const void* owner) {
 bool AddListener(const void* owner, std::shared_ptr<Sink> sink) {
   RemoveListener(owner);  // listening again without cancelling
   std::lock_guard<std::mutex> lock(g_mutex);
-  g_listeners.push_back({owner, std::move(sink)});
-  if (g_hook == nullptr) {
-    g_hook = SetWindowsHookExW(WH_MOUSE_LL, MouseProc,
-                               GetModuleHandleW(nullptr), 0);
-    if (g_hook == nullptr) {
+  const DWORD thread = GetCurrentThreadId();
+  g_listeners.push_back({owner, std::move(sink), thread});
+  if (g_hooks.find(thread) == g_hooks.end()) {
+    HHOOK hook = SetWindowsHookExW(WH_MOUSE_LL, MouseProc,
+                                   GetModuleHandleW(nullptr), 0);
+    if (hook == nullptr) {
       g_listeners.pop_back();
       return false;
     }
+    g_hooks[thread] = hook;
   }
   return true;
 }

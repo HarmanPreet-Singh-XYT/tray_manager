@@ -1,4 +1,4 @@
-## Unreleased
+## 0.10.0 - 2026-12-15
 
 * Popups are off on Linux by default: `TrayPopup.show()` returns false and `hideWindow()` does nothing there, so a Linux app keeps its native tray menu. Set `TrayPopup.enableOnLinux = true` to opt in; `TrayPopup.isEnabled` says whether popups are on. On GNOME only a double click reaches the app, and on Wayland a hidden window comes back blank; see the README.
 * On Linux (when popups are enabled) the window is restored to its saved frame and the popup gets its requested size after GTK has restyled the window, the popup keeps its own `opacity`, and a quick reopen cannot shrink the saved frame.

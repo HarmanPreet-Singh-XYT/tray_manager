@@ -67,7 +67,7 @@ Add this to your package's pubspec.yaml file:
 
 ```yaml
 dependencies:
-  tray_manager: ^0.9.0
+  tray_manager: ^0.10.0
 ```
 
 Or

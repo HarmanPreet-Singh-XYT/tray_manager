@@ -142,6 +142,10 @@ class _PlaygroundState extends State<Playground> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       nativeapi.WindowManager.instance.getCurrent()?.contentSize =
           const nativeapi.Size(width: 640, height: 820);
+      // `--dart-define=AUTO_SHOW=true` opens the popup once, for testing.
+      if (const bool.fromEnvironment('AUTO_SHOW')) {
+        Future<void>.delayed(const Duration(seconds: 1), () => _popup?.show());
+      }
     });
   }
 
@@ -302,7 +306,9 @@ class _PlaygroundState extends State<Playground> {
   void _onVisible() {
     if (mounted) {
       setState(() {});
-      _log(_popup!.isVisible.value ? 'popup opened' : 'popup closed');
+      final line = _popup!.isVisible.value ? 'popup opened' : 'popup closed';
+      debugPrint(line);
+      _log(line);
     }
   }
 

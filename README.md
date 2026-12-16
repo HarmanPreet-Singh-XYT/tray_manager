@@ -34,6 +34,10 @@ English | [简体中文](./README-ZH.md)
     - [Upgrading from 0.5.x](#upgrading-from-05x)
     - [Moving to the native API](#moving-to-the-native-api)
   - [Tray popup](#tray-popup)
+    - [Your UI in the popup](#your-ui-in-the-popup)
+    - [Your own menu instead of the native one](#your-own-menu-instead-of-the-native-one)
+    - [A small popup and the full window](#a-small-popup-and-the-full-window)
+    - [Popups on Linux](#popups-on-linux-off-by-default)
 - [Who's using it?](#whos-using-it)
 - [API](#api)
   - [Native API](#native-api)
@@ -46,6 +50,29 @@ English | [简体中文](./README-ZH.md)
 | Linux | macOS | Windows |
 | :---: | :---: | :-----: |
 |  ✔️   |  ✔️   |   ✔️    |
+
+The tray icon, tooltip and menus work on all three. The tray popup (below) is Dart on top of
+this. It is on by default on macOS and Windows and **off by default on Linux** (opt in with
+`TrayPopup.enableOnLinux = true`); the Linux column shows what it does once enabled:
+
+| Tray popup | macOS | Windows | Linux |
+| --- | :---: | :---: | :---: |
+| Popup opens next to the icon | ✔️ | ✔️ (any taskbar edge) | cursor position, no icon position is reported |
+| Left click opens it | ✔️ | ✔️ | KDE ✔️; GNOME only reports a double click, so bind `onDoubleClick` |
+| Right click (`onRightClick`) | ✔️ | ✔️ | KDE ✔️; GNOME shows its own menu |
+| Double click | ✔️ | ✔️ | ✔️ (made from two clicks) |
+| Middle click, modifier click | ✔️ | ✔️ | ❌ |
+| Hover (`onHoverEnter`/`onHoverExit`) | ✔️ | ✔️ | ❌ |
+| `hideOnBlur` | ✔️ | sometimes does not fire | if the window system reports focus |
+| `hideOnClickOutside` (default on) | ✔️ | ✔️ (not over windows run as administrator) | ❌ |
+| Window flags (frameless, on top, no taskbar entry, ...) | ✔️ | ✔️ | X11 mostly; Wayland is up to the compositor, and a hidden window comes back blank |
+| Visual effects (blur, acrylic, mica) | ✔️ | ✔️ | compositor dependent; check `TrayPopup.isSupported` |
+| Stays on screen, `content` sizing, `TrayPopupView`, several popups | ✔️ | ✔️ | ✔️ |
+
+macOS is where the popup was developed and tested. Windows and Linux are checked against real
+machines as they are tested: see [Popups on Linux](#popups-on-linux-off-by-default) and the notes under
+"Things to know". Nothing about the existing API changed, so an app that never imports
+`popup.dart` behaves as before on every platform.
 
 ## Screenshots
 
@@ -159,8 +186,8 @@ What differs from 0.5.x:
 - Builds need Flutter 3.50 / Dart 3.14 and macOS 10.15 (0.5.x: Flutter 3.3, macOS 10.11).
 - A click is reported when it completes, as `onTrayIconMouseDown` immediately followed by
   `onTrayIconMouseUp` (same for the right button). 0.5.x sent the two separately on macOS
-  and only the first on Windows. Linux still reports no tray icon clicks at all: the
-  panel keeps them and opens the menu itself.
+  and only the first on Windows. On Linux, KDE reports a left click and a right click; GNOME's
+  panel reports every click as a double click and shows the menu itself.
 - Calls a platform has no use for are ignored instead of throwing
   `MissingPluginException`: `setTitle` and `setIconPosition` on Windows; `setIconPosition`,
   `popUpContextMenu` and `getBounds` (which answers `null`) on Linux. `setToolTip` now
@@ -188,7 +215,7 @@ What differs from 0.5.x:
 | `MenuItem.submenu(submenu:)` | `MenuItemType.submenu` with `item.submenu = otherMenu` |
 | `MenuItem(onClick:)`, `onTrayMenuItemClick` + `menuItem.key` | `item.addListener((event) { if (event is MenuItemClickedEvent) ... })` per item |
 | `popUpContextMenu()` from `onTrayIconRightMouseDown` | `trayIcon.setContextMenuTrigger(ContextMenuTrigger.rightClicked)`; macOS and Windows also support `trayIcon.openContextMenu()` |
-| `TrayListener` | `trayIcon.addListener((event) { switch (event) { case TrayIconClickedEvent(): ... } })` — also `TrayIconRightClickedEvent`, `TrayIconDoubleClickedEvent` (none of them on Linux) |
+| `TrayListener` | `trayIcon.addListener((event) { switch (event) { case TrayIconClickedEvent(): ... } })` — also `TrayIconRightClickedEvent`, `TrayIconDoubleClickedEvent` (on Linux: KDE reports clicks and right clicks, GNOME only double clicks) |
 | `getBounds()` | `trayIcon.getBounds()` (synchronous; physical pixels on Windows, an empty `Rect` on Linux) |
 | `destroy()` | `trayIcon.dispose()` |
 

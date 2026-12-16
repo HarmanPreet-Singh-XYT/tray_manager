@@ -53,7 +53,7 @@ class TrayPopupConfig {
     this.offset = const Offset(0, 6),
     this.screenMargin = 8,
     this.hideOnBlur = true,
-    this.hideOnClickOutside = false,
+    this.hideOnClickOutside = true,
     this.blurGrace = const Duration(milliseconds: 150),
     this.reopenGuard = const Duration(milliseconds: 250),
     this.autoHideAfter,
@@ -101,7 +101,9 @@ class TrayPopupConfig {
 
   /// Hide when the mouse is pressed anywhere outside the popup, in this app or
   /// another. Unlike [hideOnBlur] this also works for a [nonActivating] popup,
-  /// which never loses focus because it never had it. Needs the mouse monitor,
+  /// which never loses focus because it never had it. On by default, because
+  /// the window focus events behind [hideOnBlur] are not reliable everywhere
+  /// (on Windows they sometimes do not arrive). Needs the mouse monitor,
   /// so it does nothing on Wayland.
   final bool hideOnClickOutside;
 

@@ -375,8 +375,8 @@ Things to know:
   and middle-click there cannot tell the two apart. The mouse monitor does not see presses
   in windows running as administrator, because Windows keeps input to a more privileged window
   from a less privileged hook. Windows may also refuse to give a window the focus when it did
-  not come from a click in your app, so `hideOnBlur` can fail to fire; setting
-  `hideOnClickOutside: true` covers that.
+  not come from a click in your app, so `hideOnBlur` can fail to fire; that is why
+  `hideOnClickOutside` is on by default.
 - **Closing the popup window** (a window menu or Cmd+W) closes the app's window itself, which a
   popup cannot take back. Hide it with `popup.hide()`, `hideOnBlur` or Escape instead, and
   disable close in your menus for a popup-only app.

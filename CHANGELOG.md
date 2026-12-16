@@ -25,6 +25,7 @@
 * `TrayBinding.doubleClickDelay` / `doubleClickSettle`: a plain click waits for a
   possible double click when `onDoubleClick` is set, and the stray click some
   platforms report after one is ignored.
+* `hideOnClickOutside` is on by default (window blur is unreliable on Windows).
 * `onMiddleClick`, `modifierClicks` and `hideOnClickOutside` use a native mouse
   monitor bundled with the package (Swift on macOS, a low-level hook on Windows,
   XInput2 on Linux/X11). Linux builds need `libx11-dev` and `libxi-dev`.

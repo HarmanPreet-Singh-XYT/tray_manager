@@ -298,12 +298,21 @@ void main() {
       expect(popup.isVisible.value, isTrue);
     });
 
-    test('is off by default', () async {
+    test('is on by default, and can be turned off', () async {
       final host = FakeHost();
       final popup = TrayPopup.withHost(host, config: quick);
       await popup.show();
       host.mouse.add(press(const Offset(10, 900)));
-      expect(popup.isVisible.value, isTrue);
+      expect(popup.isVisible.value, isFalse);
+
+      final offHost = FakeHost();
+      final off = TrayPopup.withHost(
+        offHost,
+        config: quick.copyWith(hideOnClickOutside: false),
+      );
+      await off.show();
+      offHost.mouse.add(press(const Offset(10, 900)));
+      expect(off.isVisible.value, isTrue);
     });
 
     test(

@@ -67,8 +67,13 @@ class _PopupExampleAppState extends State<PopupExampleApp> {
     }
 
     // The window is created visible; put it away until the icon is clicked.
+    // On Windows the runner shows the window after the first frame, so wait a
+    // moment or the hide is undone.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _popup.hideWindow();
+      Future<void>.delayed(
+        const Duration(milliseconds: 500),
+        _popup.hideWindow,
+      );
       // `--dart-define=AUTO_SHOW=true` opens the popup once, for screenshots.
       if (const bool.fromEnvironment('AUTO_SHOW')) {
         Future<void>.delayed(const Duration(seconds: 1), _popup.show);

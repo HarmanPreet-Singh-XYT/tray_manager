@@ -320,13 +320,18 @@ class TrayPopup {
   /// Opens the popup, or hides it if it is open. A click that closed the popup
   /// by blurring it first does not open it again; see
   /// [TrayPopupConfig.reopenGuard].
-  Future<void> toggle() async {
+  ///
+  /// [clickedAgo] is how long ago the click that asks for this happened, for a
+  /// click that was held back before it got here (see
+  /// [TrayBinding.doubleClickDelay]); [TrayPopupConfig.reopenGuard] counts from
+  /// the click, not from now.
+  Future<void> toggle({Duration clickedAgo = Duration.zero}) async {
     if (_isVisible.value) {
       return hide();
     }
     final blurHiddenAt = _blurHiddenAt;
     if (blurHiddenAt != null &&
-        _clock.elapsed - blurHiddenAt < config.reopenGuard) {
+        _clock.elapsed - clickedAgo - blurHiddenAt < config.reopenGuard) {
       return;
     }
     await show();

@@ -66,7 +66,7 @@ class TrayAction {
 
   static void _doNothing(TrayBinding binding) {}
   static Future<void> _togglePopup(TrayBinding binding) async =>
-      binding.popup?.toggle();
+      binding.popup?.toggle(clickedAgo: binding._heldBack);
   static Future<void> _showPopup(TrayBinding binding) async =>
       binding.popup?.show();
   static Future<void> _hidePopup(TrayBinding binding) async =>
@@ -181,6 +181,12 @@ class TrayBinding {
     enabled: !identical(onDoubleClick, TrayAction.none),
     now: () => _clock.elapsed,
   );
+  Duration? _clickedAt;
+  Duration get _heldBack {
+    final at = _clickedAt;
+    return at == null ? Duration.zero : _clock.elapsed - at;
+  }
+
   Duration? _hoverSince;
   Duration? _outsideSince;
   bool _hovering = false;
@@ -215,7 +221,16 @@ class TrayBinding {
         if (action != null) {
           return _dispatch(action);
         }
-        _gate.click(() => _dispatch(onClick));
+        final clickedAt = _clock.elapsed;
+        _gate.click(() {
+          // A click held back for a possible double click reaches the popup
+          // late; it has to say how late, or `reopenGuard` would have run out.
+          _clickedAt = clickedAt;
+          // The action starts synchronously, so it reads `_clickedAt` before
+          // this resets it.
+          unawaited(_dispatch(onClick));
+          _clickedAt = null;
+        });
       case nativeapi.TrayIconDoubleClickedEvent():
         _gate.doubleClick();
         return _dispatch(custom ?? onDoubleClick);

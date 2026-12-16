@@ -145,6 +145,25 @@ void main() {
       expect(popup.isVisible.value, isFalse);
     });
 
+    test(
+      'a click held back for a double click is judged from the click',
+      () async {
+        final host = FakeHost();
+        final popup = TrayPopup.withHost(
+          host,
+          config: quick.copyWith(
+            reopenGuard: const Duration(milliseconds: 150),
+          ),
+        );
+        await popup.show();
+        host.blur();
+        // The click came right after the blur but ran 300 ms later.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        await popup.toggle(clickedAgo: const Duration(milliseconds: 280));
+        expect(popup.isVisible.value, isFalse);
+      },
+    );
+
     test('a later click opens it again', () async {
       final host = FakeHost();
       final popup = TrayPopup.withHost(

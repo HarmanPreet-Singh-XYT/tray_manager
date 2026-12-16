@@ -173,7 +173,7 @@ class NativePopupHost extends PopupHost {
   }
 
   @override
-  Object capture() => _Snapshot(_resolved!);
+  Object capture() => _Snapshot(_resolved!, opacity: _concealedOpacity);
 
   @override
   void restore(
@@ -329,7 +329,8 @@ class NativePopupHost extends PopupHost {
 
 // A window as it was before it became a popup.
 class _Snapshot {
-  _Snapshot(nativeapi.Window window)
+  // [opacity] is the window's own when it is concealed (the window reads 0).
+  _Snapshot(nativeapi.Window window, {double? opacity})
     : isFrameless = window.isFrameless,
       isAlwaysOnTop = window.isAlwaysOnTop,
       isVisibleInTaskbar = window.isVisibleInTaskbar,
@@ -341,7 +342,7 @@ class _Snapshot {
       isResizable = window.isResizable,
       hasShadow = window.hasShadow,
       visualEffect = window.visualEffect,
-      opacity = window.opacity,
+      opacity = opacity ?? window.opacity,
       minimumSize = window.minimumSize,
       backgroundColor = window.backgroundColor,
       bounds = window.bounds.toRect(),

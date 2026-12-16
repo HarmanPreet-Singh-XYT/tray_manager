@@ -78,14 +78,7 @@ class TrayMouseMonitor {
         StreamTransformer<dynamic, TrayMouseEvent>.fromHandlers(
           handleData: (data, sink) {
             if (data is Map) {
-              sink.add(
-                TrayMouseEvent.fromMap(
-                  data,
-                  cursor: () => nativeapi.DisplayManager.instance
-                      .getCursorPosition()
-                      .toOffset(),
-                ),
-              );
+              sink.add(TrayMouseEvent.fromMap(data, cursor: _cursor));
             }
           },
           handleError: (error, stackTrace, sink) {
@@ -98,4 +91,16 @@ class TrayMouseMonitor {
           },
         ),
       );
+}
+
+// Where the cursor is now. A failure here must not become an error on the
+// stream for every listener; the press is then reported at the origin, which is
+// outside any popup and icon.
+Offset _cursor() {
+  try {
+    return nativeapi.DisplayManager.instance.getCursorPosition().toOffset();
+  } catch (error) {
+    debugPrint('tray_manager: cannot read the cursor position: $error');
+    return Offset.zero;
+  }
 }

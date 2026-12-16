@@ -455,6 +455,18 @@ void main() {
 
   group('errors from the system', () {
     test(
+      'dispose lets go of the host even if the window cannot be restored',
+      () async {
+        final host = FakeHost(id: 302);
+        final popup = TrayPopup.withHost(host, config: quick);
+        await popup.show();
+        host.failRestore = true;
+        await expectLater(popup.dispose(), throwsA(isA<StateError>()));
+        expect(host.log, contains('dispose'));
+      },
+    );
+
+    test(
       'a blur that cannot restore the window is reported, not unhandled',
       () async {
         final host = FakeHost(id: 301);

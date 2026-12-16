@@ -410,10 +410,14 @@ class TrayPopup {
     if (_disposed) {
       return;
     }
-    await hide();
-    _disposed = true;
-    _host.dispose();
-    _isVisible.dispose();
+    try {
+      await hide();
+    } finally {
+      // Even if putting the window back failed, the popup lets go of it.
+      _disposed = true;
+      _host.dispose();
+      _isVisible.dispose();
+    }
   }
 
   void _release({

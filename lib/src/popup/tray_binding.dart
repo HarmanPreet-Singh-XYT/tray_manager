@@ -48,7 +48,7 @@ class TrayAction {
   /// Toggle [popup] instead of the binding's own, e.g. a different popup per
   /// click.
   factory TrayAction.popup(TrayPopup popup) =>
-      TrayAction._((_) => popup.toggle());
+      TrayAction._((binding) => popup.toggle(clickedAgo: binding._heldBack));
 
   /// Run [callback].
   factory TrayAction.run(FutureOr<void> Function() callback) =>

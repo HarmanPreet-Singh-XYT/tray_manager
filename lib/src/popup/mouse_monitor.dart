@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show debugPrint;
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart' show PointToOffset;
@@ -73,12 +73,32 @@ class TrayMouseMonitor {
 
   Stream<TrayMouseEvent>? _events;
 
+  /// Reads one message from the native side; null if it is not a press or
+  /// cannot be placed. A press whose position cannot be read is dropped:
+  /// guessing one would make a click on the popup look like one outside it.
+  @visibleForTesting
+  static TrayMouseEvent? decode(
+    Object? data, {
+    Offset Function() cursor = _cursor,
+  }) {
+    if (data is! Map) {
+      return null;
+    }
+    try {
+      return TrayMouseEvent.fromMap(data, cursor: cursor);
+    } catch (error) {
+      debugPrint('tray_manager: dropped a mouse press: $error');
+      return null;
+    }
+  }
+
   Stream<TrayMouseEvent> get events =>
       _events ??= _channel.receiveBroadcastStream().transform(
         StreamTransformer<dynamic, TrayMouseEvent>.fromHandlers(
           handleData: (data, sink) {
-            if (data is Map) {
-              sink.add(TrayMouseEvent.fromMap(data, cursor: _cursor));
+            final event = decode(data);
+            if (event != null) {
+              sink.add(event);
             }
           },
           handleError: (error, stackTrace, sink) {
@@ -93,14 +113,5 @@ class TrayMouseMonitor {
       );
 }
 
-// Where the cursor is now. A failure here must not become an error on the
-// stream for every listener; the press is then reported at the origin, which is
-// outside any popup and icon.
-Offset _cursor() {
-  try {
-    return nativeapi.DisplayManager.instance.getCursorPosition().toOffset();
-  } catch (error) {
-    debugPrint('tray_manager: cannot read the cursor position: $error');
-    return Offset.zero;
-  }
-}
+Offset _cursor() =>
+    nativeapi.DisplayManager.instance.getCursorPosition().toOffset();

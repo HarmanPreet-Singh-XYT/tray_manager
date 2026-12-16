@@ -69,6 +69,9 @@ class TrayPopup {
   // lets a show that is waiting for a frame notice it was closed meanwhile.
   bool _windowWasVisible = false;
   int _epoch = 0;
+  // While a show waits for the first frame, a resize needs one more.
+  bool _opening = false;
+  bool _resizedWhileOpening = false;
 
   final ValueNotifier<bool> _isVisible = ValueNotifier<bool>(false);
 
@@ -127,8 +130,16 @@ class TrayPopup {
       _host.show(inactive: true);
       // The content that depends on the popup being open switches while the
       // window is invisible, and is drawn before anyone sees it.
+      _opening = true;
+      _resizedWhileOpening = false;
       _isVisible.value = true;
       await _host.nextFrame();
+      if (_resizedWhileOpening && _epoch == epoch) {
+        // The content was measured and the window resized: draw it at the new
+        // size before anyone sees it.
+        await _host.nextFrame();
+      }
+      _opening = false;
       if (_epoch != epoch || !_isVisible.value || _disposed) {
         return false;
       }
@@ -288,11 +299,31 @@ class TrayPopup {
 
   /// Changes the popup's size, for content that grows or shrinks. Takes effect
   /// at once if the popup is open, and is what later [show]s use.
+  ///
+  /// With [TrayPopupSizing.content] the size is kept between
+  /// [TrayPopupConfig.minSize] and [TrayPopupConfig.maxSize].
   void resize(Size size) {
-    _size = size;
+    final clamped = _clampSize(size);
+    if (clamped == _size) {
+      return;
+    }
+    _size = clamped;
     if (_isVisible.value) {
       _place();
+      if (_opening) {
+        _resizedWhileOpening = true;
+      }
     }
+  }
+
+  Size _clampSize(Size size) {
+    if (config.sizing != TrayPopupSizing.content) {
+      return size;
+    }
+    return Size(
+      size.width.clamp(config.minSize.width, config.maxSize.width),
+      size.height.clamp(config.minSize.height, config.maxSize.height),
+    );
   }
 
   /// Moves an open popup to where [show] would put it now, for when the icon or

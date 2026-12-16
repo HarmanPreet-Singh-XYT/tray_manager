@@ -237,7 +237,7 @@ What you can change, all in `TrayPopupConfig`:
 | | |
 | --- | --- |
 | Where | `anchor` (tray icon or cursor), `anchorResolver`, `alignment`, `direction` (`auto` picks the side facing the screen), `offset`, `screenMargin` |
-| Size | `size` |
+| Size | `size`, `sizing` (`fixed` or `content`), `minSize`, `maxSize` |
 | Window | `frameless`, `alwaysOnTop`, `showInTaskbar`, `visibleOnAllWorkspaces`, `nonActivating`, `resizable`, `hasShadow`, `opacity`, `backgroundColor`, `visibleOnFullScreen`, `visualEffect` (blur, acrylic, mica; check `TrayPopup.isSupported`) |
 | Closing | `hideOnBlur`, `hideOnClickOutside`, `blurGrace`, `reopenGuard`, `autoHideAfter`, or `popup.hide()` yourself |
 | Shared window | `whenWindowVisible`: `takeOver` (default) or `focusWindow`; see below |
@@ -261,6 +261,36 @@ TrayBinding(
 );
 ```
 Hover is found by watching the cursor against the icon's bounds, so it needs bounds (not Linux).
+
+#### Your UI in the popup
+
+The popup is the app's own window, so the UI it shows is part of your widget tree.
+`TrayPopupView` shows your popup UI while the popup is open and your normal UI otherwise:
+
+```dart
+runApp(
+  WidgetsApp(
+    color: const Color(0xFF000000),
+    builder: (context, _) => TrayPopupView(
+      popup: popup,
+      popupBuilder: (context) => const MyTrayPanel(),   // the popup
+      child: const MyApp(),                              // the normal window
+    ),
+  ),
+);
+```
+
+- The switch is in step with the window: the popup's content is drawn while the window is still
+  invisible, so the old content never shows at the popup's size.
+- **Size.** `TrayPopupConfig(size: ...)` is a fixed size (`popup.resize(size)` changes it later).
+  With `sizing: TrayPopupSizing.content` the window instead follows the size of your content as it
+  changes, between `minSize` and `maxSize` (default up to 640×900). The content then gets loose
+  constraints and should size itself (`Column(mainAxisSize: MainAxisSize.min)`, `SizedBox`, ...);
+  anything that expands to fill takes `maxSize`.
+- Inside `popupBuilder`, `TrayPopupScope.of(context)` is the popup, so a button can call
+  `hide()` or `promoteToWindow()` without being handed it. Escape closes the popup
+  (`dismissOnEscape: false` turns that off).
+- Several popups on one window: nest the views, the inner one as the `child` of the outer.
 
 #### A small popup and the full window
 

@@ -7,6 +7,10 @@
 * `VisualEffect` is exported from `popup.dart` and `legacy.dart`, and
   `example/lib/popup_playground.dart` lets every popup option and tray action be
   changed live.
+* `TrayPopupView` shows a popup's UI while it is open and the app's own UI
+  otherwise, `TrayPopupScope.of(context)` gives that UI its popup, and
+  `TrayPopupConfig.sizing` / `minSize` / `maxSize` let the window follow the size
+  of the popup's content.
 * Opening and closing a popup no longer flashes the wrong content: the window is
   made invisible (not hidden, since a hidden window draws no frames), the content
   that depends on the popup being open switches, and one frame is drawn before the

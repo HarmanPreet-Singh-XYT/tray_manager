@@ -13,6 +13,18 @@ enum TrayPopupAnchor {
   cursor,
 }
 
+/// How the popup's size is decided.
+enum TrayPopupSizing {
+  /// [TrayPopupConfig.size], until [TrayPopup.resize] says otherwise.
+  fixed,
+
+  /// The size of the popup's content: with a `TrayPopupView` the window follows
+  /// the content as it changes, between [TrayPopupConfig.minSize] and
+  /// [TrayPopupConfig.maxSize]. [TrayPopupConfig.size] is only used until the
+  /// content has been measured.
+  content,
+}
+
 /// What [TrayPopup.show] does when the window it would use is already on screen
 /// as a normal window, say the app's main window the user is working in.
 enum TrayPopupWindowConflict {
@@ -31,6 +43,9 @@ enum TrayPopupWindowConflict {
 class TrayPopupConfig {
   const TrayPopupConfig({
     this.size = const Size(360, 480),
+    this.sizing = TrayPopupSizing.fixed,
+    this.minSize = Size.zero,
+    this.maxSize = const Size(640, 900),
     this.anchor = TrayPopupAnchor.trayIcon,
     this.anchorResolver,
     this.alignment = TrayPopupAlignment.center,
@@ -58,6 +73,13 @@ class TrayPopupConfig {
 
   /// The content size of the window, in logical pixels.
   final Size size;
+
+  final TrayPopupSizing sizing;
+
+  /// The limits for [TrayPopupSizing.content]; the window is never smaller or
+  /// bigger, and content larger than [maxSize] is clipped.
+  final Size minSize;
+  final Size maxSize;
 
   final TrayPopupAnchor anchor;
 
@@ -125,6 +147,9 @@ class TrayPopupConfig {
 
   TrayPopupConfig copyWith({
     Size? size,
+    TrayPopupSizing? sizing,
+    Size? minSize,
+    Size? maxSize,
     TrayPopupAnchor? anchor,
     Rect? Function()? anchorResolver,
     TrayPopupAlignment? alignment,
@@ -151,6 +176,9 @@ class TrayPopupConfig {
   }) {
     return TrayPopupConfig(
       size: size ?? this.size,
+      sizing: sizing ?? this.sizing,
+      minSize: minSize ?? this.minSize,
+      maxSize: maxSize ?? this.maxSize,
       anchor: anchor ?? this.anchor,
       anchorResolver: anchorResolver ?? this.anchorResolver,
       alignment: alignment ?? this.alignment,

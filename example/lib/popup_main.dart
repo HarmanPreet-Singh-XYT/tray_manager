@@ -91,11 +91,35 @@ class _PopupExampleAppState extends State<PopupExampleApp> {
     return WidgetsApp(
       color: const Color(0xFF1B1B1F),
       debugShowCheckedModeBanner: false,
-      builder: (context, _) => VpnPanel(
-        // "Open app": the popup becomes the normal window.
-        onOpen: () =>
-            _popup.promoteToWindow(placement: TrayWindowPlacement.center),
-        onQuit: () => exit(0),
+      // The popup's panel while the popup is open, the app's own page otherwise
+      // (shown when the window is opened with a double click or "Open app").
+      builder: (context, _) => TrayPopupView(
+        popup: _popup,
+        popupBuilder: (_) => VpnPanel(
+          onOpen: () =>
+              _popup.promoteToWindow(placement: TrayWindowPlacement.center),
+          onQuit: () => exit(0),
+        ),
+        child: const MainPage(),
+      ),
+    );
+  }
+}
+
+/// The app's normal window.
+class MainPage extends StatelessWidget {
+  const MainPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const ColoredBox(
+      color: Color(0xFF1B1B1F),
+      child: Center(
+        child: Text(
+          'VPN app window\nClick the tray icon for the popup.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Color(0xFFEDEDF0), fontSize: 14),
+        ),
       ),
     );
   }

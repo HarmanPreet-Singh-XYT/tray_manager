@@ -77,6 +77,7 @@ class Playground extends StatefulWidget {
 class _PlaygroundState extends State<Playground> {
   // --- the popup ----------------------------------------------------------
   Size size = const Size(320, 360);
+  TrayPopupSizing sizing = TrayPopupSizing.fixed;
   TrayPopupAnchor anchor = TrayPopupAnchor.trayIcon;
   TrayPopupAlignment alignment = TrayPopupAlignment.center;
   TrayPopupDirection direction = TrayPopupDirection.auto;
@@ -231,6 +232,7 @@ class _PlaygroundState extends State<Playground> {
 
   TrayPopupConfig _config() => TrayPopupConfig(
     size: size,
+    sizing: sizing,
     anchor: anchor,
     alignment: alignment,
     direction: direction,
@@ -329,10 +331,16 @@ class _PlaygroundState extends State<Playground> {
   @override
   Widget build(BuildContext context) {
     final popup = _popup;
-    if (popup != null && popup.isVisible.value) {
-      return _PopupPanel(popup: popup, size: size);
+    if (popup == null) {
+      return _settings(context);
     }
-    return _settings(context);
+    // The popup's content while it is open, the controls otherwise.
+    return TrayPopupView(
+      popup: popup,
+      popupBuilder: (_) =>
+          _PopupPanel(fit: sizing == TrayPopupSizing.content, size: size),
+      child: Builder(builder: _settings),
+    );
   }
 
   // ---- the controls ------------------------------------------------------
@@ -421,6 +429,15 @@ class _PlaygroundState extends State<Playground> {
                   size,
                   (v) => size = v,
                   (v) => '${v.width.round()}×${v.height.round()}',
+                ),
+              ),
+              _row(
+                'sizing',
+                _chips<TrayPopupSizing>(
+                  TrayPopupSizing.values,
+                  sizing,
+                  (v) => sizing = v,
+                  (v) => v == TrayPopupSizing.fixed ? 'fixed' : 'fit content',
                 ),
               ),
               _row(
@@ -607,68 +624,95 @@ class _PlaygroundState extends State<Playground> {
   }
 }
 
-/// The content while the window is the popup.
-class _PopupPanel extends StatelessWidget {
-  const _PopupPanel({required this.popup, required this.size});
+/// The content while the window is the popup. With `fit` it has the size of its
+/// content (the window follows it); otherwise it fills the window.
+class _PopupPanel extends StatefulWidget {
+  const _PopupPanel({required this.fit, required this.size});
 
-  final TrayPopup popup;
+  final bool fit;
   final Size size;
+
+  @override
+  State<_PopupPanel> createState() => _PopupPanelState();
+}
+
+class _PopupPanelState extends State<_PopupPanel> {
+  int _extra = 0;
 
   @override
   Widget build(BuildContext context) {
     final palette = Palette.of(context);
-    return TrayPopupDismissOnEscape(
-      popup: popup,
-      child: Container(
-        margin: const EdgeInsets.all(8),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: palette.background,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: palette.border),
+    final popup = TrayPopupScope.of(context);
+    final fit = widget.fit;
+    final body = Column(
+      mainAxisSize: fit ? MainAxisSize.min : MainAxisSize.max,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text(
+          'Popup',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        const SizedBox(height: 4),
+        const Hint('Escape, a click elsewhere or the icon closes it.'),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
           children: [
-            const Text(
-              'Popup',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            const Hint('Escape, a click elsewhere or the icon closes it.'),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                OptionChip(label: 'close', onTap: popup.hide),
-                OptionChip(
-                  label: 'bigger',
-                  onTap: () =>
-                      popup.resize(Size(size.width + 80, size.height + 100)),
+            OptionChip(label: 'close', onTap: popup.hide),
+            if (fit) ...[
+              OptionChip(label: 'more', onTap: () => setState(() => _extra++)),
+              OptionChip(
+                label: 'less',
+                onTap: () => setState(() => _extra = 0),
+              ),
+            ] else ...[
+              OptionChip(
+                label: 'bigger',
+                onTap: () => popup.resize(
+                  Size(widget.size.width + 80, widget.size.height + 100),
                 ),
-                OptionChip(label: 'smaller', onTap: () => popup.resize(size)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            const Text('Open the full window'),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final placement in TrayWindowPlacement.values)
-                  OptionChip(
-                    label: placement.name,
-                    onTap: () => popup.promoteToWindow(placement: placement),
-                  ),
-              ],
-            ),
-            const Spacer(),
-            OptionChip(label: 'quit', onTap: () => exit(0)),
+              ),
+              OptionChip(
+                label: 'smaller',
+                onTap: () => popup.resize(widget.size),
+              ),
+            ],
           ],
         ),
+        for (var i = 0; i < _extra; i++)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Extra row ${i + 1}: the window grows with it.'),
+          ),
+        const SizedBox(height: 12),
+        const Text('Open the full window'),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final placement in TrayWindowPlacement.values)
+              OptionChip(
+                label: placement.name,
+                onTap: () => popup.promoteToWindow(placement: placement),
+              ),
+          ],
+        ),
+        if (fit) const SizedBox(height: 12) else const Spacer(),
+        OptionChip(label: 'quit', onTap: () => exit(0)),
+      ],
+    );
+    return Container(
+      margin: const EdgeInsets.all(8),
+      padding: const EdgeInsets.all(14),
+      width: fit ? 300 : null,
+      decoration: BoxDecoration(
+        color: palette.background,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: palette.border),
       ),
+      child: body,
     );
   }
 }

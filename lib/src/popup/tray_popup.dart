@@ -57,9 +57,14 @@ class TrayPopup {
   // never save each other's popup state as "the way it was".
   static final Map<int, TrayPopup> _openByWindow = <int, TrayPopup>{};
 
+  // Counts the times this library put a window on screen, so that hideWindow can
+  // tell its own shows from the embedder's.
+  static int _windowShows = 0;
+
   Size _size;
   Object? _saved;
   Timer? _autoHideTimer;
+  Timer? _startupWatch;
   StreamSubscription<TrayMouseEvent>? _mouseSubscription;
   // Guards measure against a monotonic clock: the wall clock can jump.
   final Stopwatch _clock = Stopwatch()..start();
@@ -114,6 +119,7 @@ class TrayPopup {
         _host.focus();
         return false;
       }
+      _windowShows++;
       _saved = _host.capture();
       _windowWasVisible = _host.isVisible;
       _openByWindow[windowId] = this;
@@ -300,6 +306,7 @@ class TrayPopup {
       // Another popup has the window: that one becomes the window.
       return other.promoteToWindow(focus: focus);
     }
+    _windowShows++;
     if (_host.isMinimized) {
       _host.unminimize();
     }
@@ -311,10 +318,34 @@ class TrayPopup {
 
   /// Hides the window without any popup state: for a popup-only app to put its
   /// startup window away. Not for hiding the popup; use [hide].
-  void hideWindow() {
-    if (!_isVisible.value) {
-      _host.hide();
+  ///
+  /// Call it from the first frame's callback. Some embedders show the window
+  /// themselves once the first frame is drawn (the Windows runner does), which
+  /// would undo the hide, so for [settle] the window is hidden again whenever it
+  /// reappears without this library having shown it (a popup, [showWindow]).
+  /// Pass [Duration.zero] to hide once and not watch.
+  void hideWindow({Duration settle = const Duration(milliseconds: 1500)}) {
+    _startupWatch?.cancel();
+    _startupWatch = null;
+    if (_isVisible.value) {
+      return;
     }
+    _host.hide();
+    if (settle <= Duration.zero) {
+      return;
+    }
+    final shows = _windowShows;
+    final until = _clock.elapsed + settle;
+    _startupWatch = Timer.periodic(const Duration(milliseconds: 50), (timer) {
+      if (_disposed || _windowShows != shows || _clock.elapsed >= until) {
+        timer.cancel();
+        _startupWatch = null;
+        return;
+      }
+      if (!_isVisible.value && _host.isVisible) {
+        _guard(_host.hide);
+      }
+    });
   }
 
   /// Opens the popup, or hides it if it is open. A click that closed the popup
@@ -410,6 +441,8 @@ class TrayPopup {
     if (_disposed) {
       return;
     }
+    _startupWatch?.cancel();
+    _startupWatch = null;
     try {
       await hide();
     } finally {

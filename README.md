@@ -226,7 +226,7 @@ final binding = TrayBinding(
 );
 ```
 
-The window starts visible: in an app whose only window is the popup, call `popup.hideWindow()` after the first frame. Wrap the popup's content
+The window starts visible: in an app whose only window is the popup, call `popup.hideWindow()` from the first frame's callback. It keeps the window hidden for a moment even if the platform shows it later (the Windows runner does, after the first frame). Wrap the popup's content
 in `TrayPopupDismissOnEscape` to close it with Escape.
 
 With the 0.5.x API: `await trayManager.setPopup(const TrayPopupConfig(), onClick: TrayAction.togglePopup)`.

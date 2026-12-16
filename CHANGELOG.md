@@ -25,6 +25,7 @@
 * `TrayBinding.doubleClickDelay` / `doubleClickSettle`: a plain click waits for a
   possible double click when `onDoubleClick` is set, and the stray click some
   platforms report after one is ignored.
+* `TrayPopup.hideWindow` keeps the startup window hidden for `settle` (1.5 s) even if the embedder shows it after the first frame, as the Windows runner does.
 * `hideOnClickOutside` is on by default (window blur is unreliable on Windows).
 * `onMiddleClick`, `modifierClicks` and `hideOnClickOutside` use a native mouse
   monitor bundled with the package (Swift on macOS, a low-level hook on Windows,

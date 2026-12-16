@@ -96,6 +96,53 @@ void main() {
     },
   );
 
+  group('hideWindow at startup', () {
+    const settle = Duration(milliseconds: 300);
+    const tick = Duration(milliseconds: 120);
+
+    test('hides the window again when the embedder shows it later', () async {
+      final host = FakeHost(id: 410, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow(settle: settle);
+      expect(host.visible, isFalse);
+      host.visible = true; // the runner shows it after the first frame
+      await Future<void>.delayed(tick);
+      expect(host.visible, isFalse);
+      await popup.dispose();
+    });
+
+    test('leaves a window the app showed on purpose', () async {
+      final host = FakeHost(id: 411, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow(settle: settle);
+      await popup.showWindow();
+      await Future<void>.delayed(tick);
+      expect(host.visible, isTrue);
+      await popup.dispose();
+    });
+
+    test('stops watching after the settle time', () async {
+      final host = FakeHost(id: 412, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow(settle: const Duration(milliseconds: 100));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      host.visible = true;
+      await Future<void>.delayed(tick);
+      expect(host.visible, isTrue);
+      await popup.dispose();
+    });
+
+    test('a zero settle hides once and does not watch', () async {
+      final host = FakeHost(id: 413, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow(settle: Duration.zero);
+      host.visible = true;
+      await Future<void>.delayed(tick);
+      expect(host.visible, isTrue);
+      await popup.dispose();
+    });
+  });
+
   test('toggle opens and closes', () async {
     final host = FakeHost();
     final popup = TrayPopup.withHost(host, config: quick);

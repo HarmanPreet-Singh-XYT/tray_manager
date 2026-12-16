@@ -144,7 +144,15 @@ class _PlaygroundState extends State<Playground> {
           const nativeapi.Size(width: 640, height: 820);
       // `--dart-define=AUTO_SHOW=true` opens the popup once, for testing.
       if (const bool.fromEnvironment('AUTO_SHOW')) {
-        Future<void>.delayed(const Duration(seconds: 1), () => _popup?.show());
+        Future<void>.delayed(const Duration(seconds: 1), () async {
+          final watch = Stopwatch()..start();
+          await _popup?.show();
+          debugPrint('show took ${watch.elapsedMilliseconds} ms');
+          await Future<void>.delayed(const Duration(seconds: 2));
+          watch.reset();
+          await _popup?.hide();
+          debugPrint('hide took ${watch.elapsedMilliseconds} ms');
+        });
       }
     });
   }

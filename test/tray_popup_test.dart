@@ -90,6 +90,20 @@ class FakeHost extends PopupHost {
     styled = true;
   }
 
+  /// When set, nextFrame waits for it.
+  Completer<void>? frameGate;
+
+  @override
+  void conceal() => log.add('conceal');
+  @override
+  void reveal() => log.add('reveal');
+
+  @override
+  Future<void> nextFrame() async {
+    log.add('frame');
+    await frameGate?.future;
+  }
+
   @override
   void unminimize() {
     log.add('unminimize');
@@ -567,6 +581,98 @@ void main() {
         expect(reported, hasLength(1));
         expect(reported.single.exception, isA<StateError>());
         expect(popup.isVisible.value, isFalse);
+      },
+    );
+  });
+
+  group('no flash of the wrong content', () {
+    test('the content switches and draws before the window shows', () async {
+      final host = FakeHost(id: 401);
+      final popup = TrayPopup.withHost(host, config: quick);
+      var openWhenShown = false;
+      final gate = host.frameGate = Completer<void>();
+      final opening = popup.show();
+      await Future<void>.delayed(Duration.zero);
+      // Content can already switch (isVisible) while the window is away.
+      expect(popup.isVisible.value, isTrue);
+      expect(host.log, contains('frame'));
+      expect(host.log, isNot(contains('show')));
+      gate.complete();
+      await opening;
+      openWhenShown = host.visible;
+      expect(openWhenShown, isTrue);
+      expect(
+        host.log,
+        containsAllInOrder([
+          'style',
+          'conceal',
+          'showInactive',
+          'frame',
+          'reveal',
+        ]),
+      );
+    });
+
+    test('a window that was showing is made invisible, not hidden', () async {
+      final host = FakeHost(id: 402, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      expect(host.log, containsAllInOrder(['capture', 'style', 'conceal']));
+      expect(host.log, isNot(contains('hide')));
+    });
+
+    test('closing conceals, restores, draws, then reveals', () async {
+      final host = FakeHost(id: 403, visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.log.clear();
+      await popup.hide();
+      expect(host.log, ['conceal', 'restore', 'frame', 'reveal']);
+      expect(host.visible, isTrue);
+    });
+
+    test('a window that was hidden stays hidden after closing', () async {
+      final host = FakeHost(id: 404);
+      final popup = TrayPopup.withHost(host, config: quick);
+      await popup.show();
+      host.log.clear();
+      await popup.hide();
+      expect(host.log, isNot(contains('frame')));
+      expect(host.log, containsAllInOrder(['hide', 'restore', 'reveal']));
+      expect(host.visible, isFalse);
+    });
+
+    test('closing while it waits for the first frame never shows it', () async {
+      final host = FakeHost(id: 405);
+      final popup = TrayPopup.withHost(host, config: quick);
+      final gate = host.frameGate = Completer<void>();
+      final opening = popup.show();
+      await Future<void>.delayed(Duration.zero);
+      host.frameGate = null;
+      await popup.hide();
+      gate.complete();
+      expect(await opening, isFalse);
+      expect(host.visible, isFalse);
+      expect(popup.isVisible.value, isFalse);
+    });
+
+    test(
+      'opening again while it waits to be put back is the only one to reveal',
+      () async {
+        final host = FakeHost(id: 406, visible: true);
+        final popup = TrayPopup.withHost(host, config: quick);
+        await popup.show();
+        host.log.clear();
+        final gate = host.frameGate = Completer<void>();
+        final closing = popup.hide();
+        await Future<void>.delayed(Duration.zero);
+        host.frameGate = null;
+        await popup.show();
+        gate.complete();
+        await closing;
+        expect(popup.isVisible.value, isTrue);
+        // Only the new popup reveals the window, not the closing that lost.
+        expect(host.log.where((e) => e == 'reveal'), hasLength(1));
       },
     );
   });

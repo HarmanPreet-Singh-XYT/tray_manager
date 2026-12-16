@@ -7,6 +7,10 @@
 * `VisualEffect` is exported from `popup.dart` and `legacy.dart`, and
   `example/lib/popup_playground.dart` lets every popup option and tray action be
   changed live.
+* Opening and closing a popup no longer flashes the wrong content: the window is
+  made invisible (not hidden, since a hidden window draws no frames), the content
+  that depends on the popup being open switches, and one frame is drawn before the
+  window appears. Style changes that would change nothing are skipped.
 * `TrayPopup.promoteToWindow` and `showWindow` (and `TrayAction.showWindow` /
   `TrayAction.promotePopup`) turn the popup into the normal window, for an
   "open the full app" button or a double click on the icon.

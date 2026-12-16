@@ -65,6 +65,10 @@ class TrayPopup {
   Duration? _shownAt;
   Duration? _blurHiddenAt;
   bool _disposed = false;
+  // Whether the window was on screen before the popup took it, and a count that
+  // lets a show that is waiting for a frame notice it was closed meanwhile.
+  bool _windowWasVisible = false;
+  int _epoch = 0;
 
   final ValueNotifier<bool> _isVisible = ValueNotifier<bool>(false);
 
@@ -106,6 +110,7 @@ class TrayPopup {
         return false;
       }
       _saved = _host.capture();
+      _windowWasVisible = _host.isVisible;
       _openByWindow[windowId] = this;
       if (_host.isMinimized) {
         _host.unminimize();
@@ -114,9 +119,23 @@ class TrayPopup {
         _host.unmaximize();
       }
       _host.applyStyle(config);
+      // Invisible, not hidden: only a window that is on screen draws frames.
+      // Otherwise the old content shows for a frame at the popup's size.
+      _host.conceal();
+      _place();
+      final epoch = ++_epoch;
+      _host.show(inactive: true);
+      // The content that depends on the popup being open switches while the
+      // window is invisible, and is drawn before anyone sees it.
+      _isVisible.value = true;
+      await _host.nextFrame();
+      if (_epoch != epoch || !_isVisible.value || _disposed) {
+        return false;
+      }
+      _host.reveal();
+    } else {
+      _place();
     }
-
-    _place();
 
     _shownAt = _clock.elapsed;
     _blurHiddenAt = null;
@@ -147,10 +166,40 @@ class TrayPopup {
     if (!_isVisible.value) {
       return;
     }
+    final reshow = _windowWasVisible;
     _isVisible.value = false;
+    _epoch++;
     _mouseSubscription?.cancel();
     _mouseSubscription = null;
+    // The window goes away while it is put back and the content switches, so
+    // the popup's content is never seen at the normal window's size.
+    if (reshow) {
+      _host.conceal();
+    } else {
+      _host.hide();
+    }
     _release();
+    if (reshow) {
+      await _revealRestored(focus: false);
+    } else {
+      // Hidden again: give it its own opacity back, not the concealed one.
+      _host.reveal();
+    }
+  }
+
+  // Makes a window that is back to normal visible once its content is drawn,
+  // unless a popup took it again meanwhile (that one reveals it).
+  Future<void> _revealRestored({required bool focus}) async {
+    final epoch = _epoch;
+    await _host.nextFrame();
+    if (_epoch != epoch || _isVisible.value) {
+      return;
+    }
+    _host.reveal();
+    if (focus) {
+      _host.show(inactive: false);
+      _host.focus();
+    }
   }
 
   /// Turns the open popup into the normal window instead of putting the window
@@ -172,8 +221,10 @@ class TrayPopup {
     final popupBounds = _host.bounds;
     final workArea = _host.workAreaAround(popupBounds);
     _isVisible.value = false;
+    _epoch++;
     _mouseSubscription?.cancel();
     _mouseSubscription = null;
+    _host.conceal();
     _release(
       keepVisible: true,
       placeBounds: switch (placement) {
@@ -185,10 +236,7 @@ class TrayPopup {
         ),
       },
     );
-    _host.show(inactive: false);
-    if (focus) {
-      _host.focus();
-    }
+    await _revealRestored(focus: focus);
   }
 
   /// Brings the normal window up: closes the popup into it if the popup is

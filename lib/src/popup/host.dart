@@ -1,5 +1,6 @@
 import 'dart:ui' show Color, Offset, Rect, Size;
 
+import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:nativeapi/nativeapi.dart' as nativeapi;
 import 'package:nativeapi_flutter/nativeapi_flutter.dart'
     show
@@ -51,6 +52,16 @@ abstract class PopupHost {
 
   /// Turns the window into a popup as [config] describes.
   void applyStyle(TrayPopupConfig config);
+
+  /// Makes the window invisible without hiding it: a hidden window gets no
+  /// frames, an invisible one does. Idempotent. [reveal] undoes it.
+  void conceal();
+  void reveal();
+
+  /// Completes once a frame has been drawn (or soon, if none can be: a hidden
+  /// window may get no frames). Lets content that depends on the popup being
+  /// open switch while the window is still hidden.
+  Future<void> nextFrame();
 
   void unminimize();
   void unmaximize();
@@ -165,34 +176,64 @@ class NativePopupHost extends PopupHost {
     Object snapshot, {
     bool keepVisible = false,
     Rect Function(Rect saved)? placeBounds,
-  }) => (snapshot as _Snapshot).applyTo(
-    _resolved!,
-    keepVisible: keepVisible,
-    placeBounds: placeBounds,
-  );
+  }) {
+    final window = _resolved!;
+    final concealed = _concealedOpacity != null;
+    (snapshot as _Snapshot).applyTo(
+      window,
+      keepVisible: keepVisible,
+      placeBounds: placeBounds,
+    );
+    if (concealed) {
+      // The snapshot's opacity is what reveal brings back; stay invisible
+      // until then.
+      _concealedOpacity = window.opacity;
+      window.opacity = 0;
+    }
+  }
 
   @override
   void applyStyle(TrayPopupConfig config) {
     final window = _resolved!;
-    window
-      ..setFrameless(config.frameless)
-      ..isAlwaysOnTop = config.alwaysOnTop
-      ..isVisibleInTaskbar = config.showInTaskbar
-      ..isVisibleOnAllWorkspaces = config.visibleOnAllWorkspaces
-      ..isNonActivating = config.nonActivating
-      ..isResizable = config.resizable
-      ..hasShadow = config.hasShadow
-      // A main window's minimum size must not stop the popup being smaller.
-      ..minimumSize = const nativeapi.Size(width: 0, height: 0);
-    if (nativeapi.Window.isVisibleOnFullScreenSupported()) {
+    // Each of these is a native call that can relayout the window, so one that
+    // would change nothing is skipped.
+    if (window.isFrameless != config.frameless) {
+      window.setFrameless(config.frameless);
+    }
+    if (window.isAlwaysOnTop != config.alwaysOnTop) {
+      window.isAlwaysOnTop = config.alwaysOnTop;
+    }
+    if (window.isVisibleInTaskbar != config.showInTaskbar) {
+      window.isVisibleInTaskbar = config.showInTaskbar;
+    }
+    if (window.isVisibleOnAllWorkspaces != config.visibleOnAllWorkspaces) {
+      window.isVisibleOnAllWorkspaces = config.visibleOnAllWorkspaces;
+    }
+    if (window.isNonActivating != config.nonActivating) {
+      window.isNonActivating = config.nonActivating;
+    }
+    if (window.isResizable != config.resizable) {
+      window.isResizable = config.resizable;
+    }
+    if (window.hasShadow != config.hasShadow) {
+      window.hasShadow = config.hasShadow;
+    }
+    // A main window's minimum size must not stop the popup being smaller.
+    const noMinimum = nativeapi.Size(width: 0, height: 0);
+    final minimum = window.minimumSize;
+    if (minimum.width != 0 || minimum.height != 0) {
+      window.minimumSize = noMinimum;
+    }
+    if (nativeapi.Window.isVisibleOnFullScreenSupported() &&
+        window.isVisibleOnFullScreen != config.visibleOnFullScreen) {
       window.setVisibleOnFullScreen(config.visibleOnFullScreen);
     }
     final effect = config.visualEffect;
-    if (effect != null) {
+    if (effect != null && window.visualEffect != effect) {
       window.setVisualEffect(effect);
     }
     final opacity = config.opacity;
-    if (opacity != null) {
+    if (opacity != null && window.opacity != opacity) {
       window.opacity = opacity;
     }
     final Color? backgroundColor = config.backgroundColor;
@@ -200,6 +241,34 @@ class NativePopupHost extends PopupHost {
       window.backgroundColor = backgroundColor.toNative();
     }
   }
+
+  double? _concealedOpacity;
+
+  @override
+  void conceal() {
+    final window = _resolved;
+    if (window == null || _concealedOpacity != null) {
+      return;
+    }
+    _concealedOpacity = window.opacity;
+    window.opacity = 0;
+  }
+
+  @override
+  void reveal() {
+    final opacity = _concealedOpacity;
+    if (opacity == null) {
+      return;
+    }
+    _concealedOpacity = null;
+    _resolved?.opacity = opacity;
+  }
+
+  @override
+  Future<void> nextFrame() => Future.any<void>([
+    SchedulerBinding.instance.endOfFrame,
+    Future<void>.delayed(const Duration(milliseconds: 60)),
+  ]);
 
   @override
   void unminimize() => _resolved?.restore();
@@ -235,6 +304,7 @@ class NativePopupHost extends PopupHost {
 
   @override
   void dispose() {
+    reveal();
     final window = _window;
     final windowListener = _windowListenerId;
     if (window != null && windowListener != null) {
@@ -293,20 +363,38 @@ class _Snapshot {
     required bool keepVisible,
     Rect Function(Rect saved)? placeBounds,
   }) {
+    if (window.isFrameless != isFrameless) {
+      window.setFrameless(isFrameless);
+    }
+    if (window.isAlwaysOnTop != isAlwaysOnTop) {
+      window.isAlwaysOnTop = isAlwaysOnTop;
+    }
+    if (window.isVisibleInTaskbar != isVisibleInTaskbar) {
+      window.isVisibleInTaskbar = isVisibleInTaskbar;
+    }
+    if (window.isVisibleOnAllWorkspaces != isVisibleOnAllWorkspaces) {
+      window.isVisibleOnAllWorkspaces = isVisibleOnAllWorkspaces;
+    }
+    if (window.isNonActivating != isNonActivating) {
+      window.isNonActivating = isNonActivating;
+    }
+    if (window.isResizable != isResizable) {
+      window.isResizable = isResizable;
+    }
+    if (window.hasShadow != hasShadow) {
+      window.hasShadow = hasShadow;
+    }
+    if (window.visualEffect != visualEffect) {
+      window.setVisualEffect(visualEffect);
+    }
+    if (window.opacity != opacity) {
+      window.opacity = opacity;
+    }
     window
-      ..setFrameless(isFrameless)
-      ..isAlwaysOnTop = isAlwaysOnTop
-      ..isVisibleInTaskbar = isVisibleInTaskbar
-      ..isVisibleOnAllWorkspaces = isVisibleOnAllWorkspaces
-      ..isNonActivating = isNonActivating
-      ..isResizable = isResizable
-      ..hasShadow = hasShadow
-      ..setVisualEffect(visualEffect)
-      ..opacity = opacity
       ..minimumSize = minimumSize
       ..backgroundColor = backgroundColor;
     final onFullScreen = isVisibleOnFullScreen;
-    if (onFullScreen != null) {
+    if (onFullScreen != null && window.isVisibleOnFullScreen != onFullScreen) {
       window.setVisibleOnFullScreen(onFullScreen);
     }
     window.bounds = (placeBounds?.call(bounds) ?? bounds).toNative();

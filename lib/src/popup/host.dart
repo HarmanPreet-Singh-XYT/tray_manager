@@ -38,6 +38,9 @@ abstract class PopupHost {
   /// The usable area of the display the [anchor] is on.
   Rect workAreaAround(Rect anchor);
 
+  /// The whole display around [anchor], bars included; null if unknown.
+  Rect? displayFrameAround(Rect anchor) => null;
+
   /// Everything [restore] needs to put the window back as it is now.
   Object capture();
 
@@ -146,30 +149,39 @@ class NativePopupHost extends PopupHost {
   Offset cursor() =>
       nativeapi.DisplayManager.instance.getCursorPosition().toOffset();
 
-  @override
-  Rect workAreaAround(Rect anchor) {
+  nativeapi.Display? _displayAround(Rect anchor) {
     final manager = nativeapi.DisplayManager.instance;
-    nativeapi.Display? best;
     for (final display in manager.getAll()) {
-      final frame = Rect.fromLTWH(
-        display.position.x,
-        display.position.y,
-        display.size.width,
-        display.size.height,
-      );
       // The icon sits in the bar, which is on the display but not in its
       // work area, so the whole frame is what is tested.
-      if (frame.contains(anchor.center)) {
-        best = display;
-        break;
+      if (_frameOf(display).contains(anchor.center)) {
+        return display;
       }
     }
-    best ??= manager.getPrimary();
-    if (best == null) {
+    return manager.getPrimary();
+  }
+
+  static Rect _frameOf(nativeapi.Display display) => Rect.fromLTWH(
+    display.position.x,
+    display.position.y,
+    display.size.width,
+    display.size.height,
+  );
+
+  @override
+  Rect? displayFrameAround(Rect anchor) {
+    final display = _displayAround(anchor);
+    return display == null ? null : _frameOf(display);
+  }
+
+  @override
+  Rect workAreaAround(Rect anchor) {
+    final display = _displayAround(anchor);
+    if (display == null) {
       // No display information: do not constrain.
       return const Rect.fromLTRB(-1e9, -1e9, 1e9, 1e9);
     }
-    return best.workArea.toRect();
+    return display.workArea.toRect();
   }
 
   @override

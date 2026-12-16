@@ -528,6 +528,7 @@ class TrayPopup {
         direction: config.direction,
         offset: config.offset,
         margin: config.screenMargin,
+        frame: _host.displayFrameAround(anchor),
       ),
     );
   }

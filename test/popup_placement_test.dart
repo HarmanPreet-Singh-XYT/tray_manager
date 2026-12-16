@@ -178,4 +178,141 @@ void main() {
       expect(copy.hideOnBlur, isFalse);
     });
   });
+
+  group('a Windows taskbar on any edge', () {
+    // A 1920x1080 display. The work area is what the taskbar leaves; an icon
+    // sits inside the taskbar, so outside the work area.
+    const frame = Rect.fromLTWH(0, 0, 1920, 1080);
+    const icon = Size(24, 24);
+
+    Offset place(Rect anchor, Rect workArea, {Rect? displayFrame}) =>
+        computePopupPosition(
+          anchor: anchor,
+          size: size,
+          workArea: workArea,
+          offset: const Offset(0, 6),
+          frame: displayFrame,
+        );
+
+    test('bottom: above the icon, clear of the taskbar', () {
+      const work = Rect.fromLTRB(0, 0, 1920, 1032);
+      final at = place(const Rect.fromLTWH(1700, 1044, 24, 24), work);
+      expect(at.dy + size.height, lessThanOrEqualTo(1032));
+      // 6 above the icon would reach into the taskbar (it starts at 1032), so
+      // the popup ends where the taskbar starts.
+      expect(at.dy, 1032 - 400);
+    });
+
+    test('top: below the icon, clear of the taskbar', () {
+      const work = Rect.fromLTRB(0, 48, 1920, 1080);
+      final at = place(const Rect.fromLTWH(1700, 12, 24, 24), work);
+      expect(at.dy, greaterThanOrEqualTo(48));
+    });
+
+    test('left: to the right of the icon, clear of the taskbar', () {
+      const work = Rect.fromLTRB(64, 0, 1920, 1080);
+      final at = place(const Rect.fromLTWH(20, 1000, 24, 24), work);
+      expect(at.dx, greaterThanOrEqualTo(64));
+      // Centered on the icon vertically, pushed up to stay on the display.
+      expect(at.dy + size.height, lessThanOrEqualTo(1080));
+    });
+
+    test('right: to the left of the icon, clear of the taskbar', () {
+      const work = Rect.fromLTRB(0, 0, 1856, 1080);
+      final at = place(const Rect.fromLTWH(1876, 1000, 24, 24), work);
+      expect(at.dx + size.width, lessThanOrEqualTo(1856));
+    });
+
+    test('a primary display that is not at the origin', () {
+      // Two displays side by side; the primary is the right one.
+      const work = Rect.fromLTRB(1920, 0, 3840, 1032);
+      final at = place(const Rect.fromLTWH(3620, 1044, 24, 24), work);
+      expect(at.dx, greaterThanOrEqualTo(1920));
+      expect(at.dx + size.width, lessThanOrEqualTo(3840));
+      expect(at.dy + size.height, lessThanOrEqualTo(1032));
+    });
+
+    group(
+      'a taskbar that hides itself (the work area is the whole display)',
+      () {
+        // While the taskbar is shown the icon is inside the display, so it is
+        // inside the work area too; only the display's edge says where the bar is.
+        test('bottom', () {
+          expect(
+            resolvePopupDirection(
+              const Rect.fromLTWH(1700, 1044, 24, 24),
+              frame,
+              frame: frame,
+            ),
+            TrayPopupDirection.above,
+          );
+        });
+
+        test('top', () {
+          expect(
+            resolvePopupDirection(
+              const Rect.fromLTWH(1700, 12, 24, 24),
+              frame,
+              frame: frame,
+            ),
+            TrayPopupDirection.below,
+          );
+        });
+
+        test('left: beside the icon, not above it', () {
+          expect(
+            resolvePopupDirection(
+              const Rect.fromLTWH(20, 960, 24, 24),
+              frame,
+              frame: frame,
+            ),
+            TrayPopupDirection.right,
+          );
+        });
+
+        test('right: beside the icon, not above it', () {
+          expect(
+            resolvePopupDirection(
+              Rect.fromLTWH(1876, 960, icon.width, icon.height),
+              frame,
+              frame: frame,
+            ),
+            TrayPopupDirection.left,
+          );
+        });
+
+        test('a cursor anchor in the middle of the screen is unaffected', () {
+          expect(
+            resolvePopupDirection(
+              const Rect.fromLTWH(960, 300, 0, 0),
+              frame,
+              frame: frame,
+            ),
+            TrayPopupDirection.below,
+          );
+        });
+
+        test(
+          'a cursor anchor near the left edge is not taken for a taskbar',
+          () {
+            expect(
+              resolvePopupDirection(
+                const Rect.fromLTWH(30, 300, 0, 0),
+                frame,
+                frame: frame,
+              ),
+              TrayPopupDirection.below,
+            );
+          },
+        );
+
+        test('without the display frame nothing changes', () {
+          expect(
+            resolvePopupDirection(const Rect.fromLTWH(20, 960, 24, 24), frame),
+            TrayPopupDirection.above,
+          );
+        });
+      },
+    );
+  });
 }

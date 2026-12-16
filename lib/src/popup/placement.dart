@@ -15,15 +15,39 @@ enum TrayPopupDirection {
   right,
 }
 
+// How far from a display edge an icon can be and still be in a taskbar there.
+const double _barReach = 100;
+
 /// The side [TrayPopupDirection.auto] settles on for [anchor] on a display
 /// whose usable area is [workArea].
 ///
 /// A taskbar or menu bar is the part of the display outside [workArea], so an
 /// anchor beyond one of its sides is sitting in a bar on that side.
-TrayPopupDirection resolvePopupDirection(Rect anchor, Rect workArea) {
+///
+/// A taskbar that hides itself takes no room from the work area, so its icons
+/// are inside it. With the display's [frame] given, an [anchor] that has an
+/// extent (an icon, not a point such as the cursor) and sits within
+/// [_barReach] of a display edge is taken to be in a bar on that edge.
+TrayPopupDirection resolvePopupDirection(
+  Rect anchor,
+  Rect workArea, {
+  Rect? frame,
+}) {
   final center = anchor.center;
   if (center.dx < workArea.left) return TrayPopupDirection.right;
   if (center.dx > workArea.right) return TrayPopupDirection.left;
+  if (frame != null && !anchor.isEmpty) {
+    final edges = <TrayPopupDirection, double>{
+      TrayPopupDirection.right: anchor.left - frame.left,
+      TrayPopupDirection.left: frame.right - anchor.right,
+      TrayPopupDirection.below: anchor.top - frame.top,
+      TrayPopupDirection.above: frame.bottom - anchor.bottom,
+    };
+    final nearest = edges.entries.reduce((a, b) => b.value < a.value ? b : a);
+    if (nearest.value <= _barReach) {
+      return nearest.key;
+    }
+  }
   return center.dy < workArea.center.dy
       ? TrayPopupDirection.below
       : TrayPopupDirection.above;
@@ -35,7 +59,8 @@ TrayPopupDirection resolvePopupDirection(Rect anchor, Rect workArea) {
 /// (global, top-left origin, logical pixels). An [anchor] with no extent, such
 /// as the cursor, works the same as an icon. [offset] nudges the result after
 /// alignment: `dx` along the anchor's edge, `dy` as the gap away from it, for
-/// every direction. The result is kept inside [workArea], [margin] away from its
+/// every direction. [frame] is the display's full rectangle, see
+/// [resolvePopupDirection]. The result is kept inside [workArea], [margin] away from its
 /// edges along the anchor's side.
 Offset computePopupPosition({
   required Rect anchor,
@@ -45,9 +70,10 @@ Offset computePopupPosition({
   TrayPopupDirection direction = TrayPopupDirection.auto,
   Offset offset = Offset.zero,
   double margin = 8,
+  Rect? frame,
 }) {
   final side = direction == TrayPopupDirection.auto
-      ? resolvePopupDirection(anchor, workArea)
+      ? resolvePopupDirection(anchor, workArea, frame: frame)
       : direction;
 
   final double x;

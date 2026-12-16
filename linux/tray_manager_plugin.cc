@@ -78,7 +78,8 @@ void SendPress(TrayManagerPlugin* self, int button, int modifiers) {
 // Reads every event the connection has queued.
 void Drain(TrayManagerPlugin* self) {
   Display* display = self->display;
-  while (display != nullptr && XPending(display) > 0) {
+  // Stop closes the display; nothing here may use it after that.
+  while (self->display == display && XPending(display) > 0) {
     XEvent event;
     XNextEvent(display, &event);
     XGenericEventCookie* cookie = &event.xcookie;
@@ -126,8 +127,10 @@ gboolean OnReadable(gint fd, GIOCondition condition, gpointer data) {
   TrayManagerPlugin* self = TRAY_MANAGER_PLUGIN(data);
   if (condition & (G_IO_HUP | G_IO_ERR | G_IO_NVAL)) {
     // The connection is gone; the source ends by this return, not by Stop.
+    // XCloseDisplay would flush to a dead socket, and Xlib answers that with
+    // exit(): the small leak of the connection is the better of the two.
     self->source = 0;
-    CloseDisplay(self);
+    self->display = nullptr;
     return G_SOURCE_REMOVE;
   }
   Drain(self);
@@ -220,8 +223,10 @@ void tray_manager_plugin_register_with_registrar(FlPluginRegistrar* registrar) {
   plugin->channel = fl_event_channel_new(
       fl_plugin_registrar_get_messenger(registrar), "tray_manager/mouse",
       FL_METHOD_CODEC(codec));
-  // The channel keeps the plugin alive, and the plugin keeps the channel: the
-  // two go together at shutdown, and a callback can never reach a freed plugin.
+  // The channel keeps the plugin alive and the plugin keeps the channel. The
+  // engine's messenger holds the channel until it closes it at shutdown, which
+  // drops the plugin and with it the channel, the X connection and the source:
+  // a callback can never reach a freed plugin, and nothing is left running.
   fl_event_channel_set_stream_handlers(plugin->channel, OnListen, OnCancel,
                                        g_object_ref(plugin), g_object_unref);
 

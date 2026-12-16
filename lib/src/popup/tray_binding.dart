@@ -222,7 +222,7 @@ class TrayBinding {
           return _dispatch(action);
         }
         final clickedAt = _clock.elapsed;
-        _gate.click(() {
+        final doubled = _gate.click(() {
           // A click held back for a possible double click reaches the popup
           // late; it has to say how late, or `reopenGuard` would have run out.
           _clickedAt = clickedAt;
@@ -231,7 +231,13 @@ class TrayBinding {
           unawaited(_dispatch(onClick));
           _clickedAt = null;
         });
+        // Two clicks in a row: a double click the platform did not report.
+        return doubled ? _dispatch(onDoubleClick) : null;
       case nativeapi.TrayIconDoubleClickedEvent():
+        // A platform that does report it may have been synthesized just now.
+        if (_gate.isSettling) {
+          return;
+        }
         _gate.doubleClick();
         return _dispatch(custom ?? onDoubleClick);
       case nativeapi.TrayIconRightClickedEvent():
@@ -328,16 +334,24 @@ class DoubleClickGate {
   }
 
   /// Runs [run] now, or after [delay] unless a double click comes first.
-  void click(void Function() run) {
+  ///
+  /// Returns true when this click is the second of a pair, which is a double
+  /// click even though the platform did not say so (macOS reports two plain
+  /// clicks); [run] is dropped then and the caller handles the double click.
+  bool click(void Function() run) {
     if (!enabled || delay <= Duration.zero) {
       run();
-      return;
+      return false;
     }
-    _timer?.cancel();
+    if (_timer != null) {
+      doubleClick();
+      return true;
+    }
     _timer = Timer(delay, () {
       _timer = null;
       run();
     });
+    return false;
   }
 
   void doubleClick() {

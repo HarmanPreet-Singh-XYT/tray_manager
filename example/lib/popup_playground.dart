@@ -96,7 +96,7 @@ class _PlaygroundState extends State<Playground> {
   double offsetY = 6;
   double screenMargin = 8;
   bool hideOnBlur = true;
-  bool hideOnClickOutside = false;
+  bool hideOnClickOutside = true;
   int blurGraceMs = 150;
   int reopenGuardMs = 250;
   int autoHideSeconds = 0;
@@ -149,6 +149,12 @@ class _PlaygroundState extends State<Playground> {
       ..setContextMenuTrigger(ContextMenuTrigger.none)
       ..setVisible(true);
     _trayIcon.setContextMenu(_buildMenu());
+    if (const bool.fromEnvironment('TRACE')) {
+      _trayIcon.addListener((event) => _log('raw ${event.runtimeType}'));
+      TrayMouseMonitor.instance.events.listen(
+        (event) => _log('raw mouse ${event.button.name} at ${event.position}'),
+      );
+    }
     _rebuild();
     // Room for the controls: the window starts as a normal window.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -208,6 +214,11 @@ class _PlaygroundState extends State<Playground> {
   }
 
   void _log(String line) {
+    // `--dart-define=TRACE=true` also prints every line, with the time, to the
+    // console (and `flutter run`'s log), for finding out what a platform sends.
+    if (const bool.fromEnvironment('TRACE')) {
+      debugPrint('${DateTime.now().toIso8601String()} $line');
+    }
     if (_closed || !mounted) {
       return;
     }

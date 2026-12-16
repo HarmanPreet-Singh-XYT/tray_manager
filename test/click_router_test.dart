@@ -189,6 +189,42 @@ void main() {
       });
     });
 
+    test('a second click while one is held back is a double click', () {
+      fakeAsync((async) {
+        var runs = 0;
+        final g = gate(() => async.elapsed);
+        expect(g.click(() => runs++), isFalse);
+        async.elapse(const Duration(milliseconds: 146));
+        expect(g.click(() => runs++), isTrue);
+        expect(g.isSettling, isTrue);
+        async.elapse(const Duration(seconds: 1));
+        expect(runs, 0);
+      });
+    });
+
+    test('a second click after the first one ran is a click, not a pair', () {
+      fakeAsync((async) {
+        var runs = 0;
+        final g = gate(() => async.elapsed);
+        g.click(() => runs++);
+        async.elapse(const Duration(milliseconds: 400));
+        expect(runs, 1);
+        expect(g.click(() => runs++), isFalse);
+        async.elapse(const Duration(milliseconds: 400));
+        expect(runs, 2);
+      });
+    });
+
+    test('without a double click action two clicks are two clicks', () {
+      fakeAsync((async) {
+        var runs = 0;
+        final g = gate(() => async.elapsed, enabled: false);
+        expect(g.click(() => runs++), isFalse);
+        expect(g.click(() => runs++), isFalse);
+        expect(runs, 2);
+      });
+    });
+
     test('clicks just after a double click are settling', () {
       fakeAsync((async) {
         final g = gate(() => async.elapsed)..doubleClick();

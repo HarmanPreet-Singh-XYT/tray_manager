@@ -45,15 +45,18 @@ void main() {
     expect(host.visible, isTrue);
   });
 
-  test('on Linux, hideWindow keeps the window: it is the app\'s only UI', () async {
-    onLinux();
-    final host = FakeHost(visible: true);
-    final popup = TrayPopup.withHost(host, config: quick);
-    popup.hideWindow();
-    await Future<void>.delayed(const Duration(milliseconds: 120));
-    expect(host.visible, isTrue);
-    expect(host.log, isEmpty);
-  });
+  test(
+    'on Linux, hideWindow keeps the window: it is the app\'s only UI',
+    () async {
+      onLinux();
+      final host = FakeHost(visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(host.visible, isTrue);
+      expect(host.log, isEmpty);
+    },
+  );
 
   test('on Linux, showWindow still brings the normal window up', () async {
     onLinux();
@@ -75,12 +78,15 @@ void main() {
     expect(host.styled, isFalse);
   });
 
-  test('on Linux, enableOnLinux makes hideWindow hide the startup window', () async {
-    onLinux();
-    TrayPopup.enableOnLinux = true;
-    final host = FakeHost(visible: true);
-    final popup = TrayPopup.withHost(host, config: quick);
-    popup.hideWindow(settle: Duration.zero);
-    expect(host.visible, isFalse);
-  });
+  test(
+    'on Linux, enableOnLinux makes hideWindow hide the startup window',
+    () async {
+      onLinux();
+      TrayPopup.enableOnLinux = true;
+      final host = FakeHost(visible: true);
+      final popup = TrayPopup.withHost(host, config: quick);
+      popup.hideWindow(settle: Duration.zero);
+      expect(host.visible, isFalse);
+    },
+  );
 }

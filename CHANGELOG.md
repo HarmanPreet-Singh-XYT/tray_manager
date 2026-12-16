@@ -30,6 +30,11 @@
   platforms report after one is ignored.
 * `TrayPopup.hideWindow` keeps the startup window hidden for `settle` (1.5 s) even if the embedder shows it after the first frame, as the Windows runner does.
 * README: "What works on Linux" lists what the platform allows.
+* A double click now works on macOS, where the tray reports two plain clicks and no double
+  click: when `onDoubleClick` is set, two clicks within `doubleClickDelay` count as one.
+  A platform that does report a double click is not counted twice.
+* The playground's `hideOnClickOutside` chip starts on, like the library default, and
+  `--dart-define=TRACE=true` prints every tray event and mouse press with its time.
 * A popup opens beside its icon whichever edge the taskbar is on, also for a taskbar
   that hides itself (its icons are inside the work area, so the display's edge decides).
 * A mouse press whose position cannot be read is dropped, not reported at 0,0 (which
